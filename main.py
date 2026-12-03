@@ -1,5 +1,7 @@
+
 import os
 import logging
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
@@ -14,6 +16,9 @@ logging.basicConfig(
 )
 
 TOKEN = os.getenv("BOT_TOKEN")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
+PORT = int(os.getenv("PORT", "10000"))
 
 DEALS = [
     {
@@ -48,7 +53,7 @@ def format_deal(deal):
         f"🛒 {deal['name']}\n"
         f"🏪 {deal['store']}\n"
         f"💰 Цена: {deal['price']} ₽\n"
-        f"~~Старая цена: {deal['old_price']} ₽~~\n"
+        f"Старая цена: {deal['old_price']} ₽\n"
         f"🔥 Скидка: {discount}%\n"
         f"Экономия: {saving} ₽"
     )
@@ -83,28 +88,33 @@ async def show_deals(
     await query.answer()
 
     for deal in DEALS:
-        await query.message.reply_text(
-            format_deal(deal)
-        )
+        await query.message.reply_text(format_deal(deal))
 
 
 def main():
     if not TOKEN:
-        raise RuntimeError(
-            "Не задан токен BOT_TOKEN"
-        )
+        raise RuntimeError("Не задан BOT_TOKEN")
+
+    if not WEBHOOK_SECRET:
+        raise RuntimeError("Не задан WEBHOOK_SECRET")
+
+    if not RENDER_URL:
+        raise RuntimeError("Не задан RENDER_EXTERNAL_URL")
 
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(
-        CallbackQueryHandler(
-            show_deals,
-            pattern="^deals$",
-        )
+        CallbackQueryHandler(show_deals, pattern="^deals$")
     )
 
-    app.run_polling()
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=PORT,
+        url_path=WEBHOOK_SECRET,
+        webhook_url=f"{RENDER_URL}/{WEBHOOK_SECRET}",
+        secret_token=WEBHOOK_SECRET,
+    )
 
 
 if __name__ == "__main__":
