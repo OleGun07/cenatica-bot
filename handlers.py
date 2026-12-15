@@ -235,7 +235,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             await message.reply_text("Корзина очищена.", reply_markup=keyboard())
             return
 
-        if text in {"Лучшие скидки", "Лучшие цены", "Найти товар", "Сравнить корзину", "Избранное", "Отслеживание цены"}:
+        if text in {"Лучшие скидки", "Лучшие цены", "Найти товар", "Сравнить корзину", "Отслеживание цены"}:
             address = database.get_address(user_id)
             if not address:
                 context.user_data["awaiting_address"] = True
