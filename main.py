@@ -122,6 +122,22 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "service": "cenatica-bot"})
 
+    def format_delivery_address(item: dict) -> str:
+        """Return only locality, street and house number for delivery address UI."""
+        parts = item.get("address") or {}
+        locality = (
+            parts.get("city") or parts.get("town") or parts.get("village")
+            or parts.get("municipality") or parts.get("city_district")
+        )
+        street = (
+            parts.get("road") or parts.get("pedestrian")
+            or parts.get("residential") or parts.get("street")
+        )
+        house = parts.get("house_number")
+        if not (locality and street and house):
+            return ""
+        return f"{locality}, {street}, {house}"
+
     async def suggest_address(request: web.Request) -> web.Response:
         nonlocal last_geocode_request
         query = request.query.get("q", "").strip()
@@ -163,7 +179,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
             try:
                 latitude = float(item["lat"])
                 longitude = float(item["lon"])
-                display_name = str(item.get("display_name") or "").strip()
+                display_name = format_delivery_address(item)
             except (KeyError, TypeError, ValueError):
                 continue
             if display_name:
@@ -220,6 +236,24 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
                         data = await response.json()
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 raise web.HTTPBadGateway(text="Address search provider is unavailable") from None
+        if kind == "search":
+            results = []
+            seen = set()
+            for item in data:
+                try:
+                    address = format_delivery_address(item)
+                    latitude = float(item["lat"])
+                    longitude = float(item["lon"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if address and address not in seen:
+                    seen.add(address)
+                    results.append({"display_name": address, "lat": latitude, "lon": longitude})
+            return web.json_response(results)
+        if isinstance(data, dict):
+            address = format_delivery_address(data)
+            if address:
+                data["display_name"] = address
         return web.json_response(data)
 
     async def telegram_webhook(request: web.Request) -> web.Response:
