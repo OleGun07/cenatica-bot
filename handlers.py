@@ -227,11 +227,41 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 await message.reply_text("Введите название товара для поиска.")
                 return
             if text == "Сравнить корзину":
-                await message.reply_text(
-                    "Сравнение цен пока недоступно: каталоги магазинов не подключены.\n\n"
-                    + basket_text(database.get_basket(user_id))
+                items = database.get_basket(user_id)
+                if not items:
+                    await message.reply_text("Корзина пуста. Добавьте товары перед сравнением.")
+                    return
+                if not catalog.is_connected:
+                    await message.reply_text(
+                        "Каталоги магазинов пока не подключены. Сравнение станет доступно "
+                        "после появления проверенных предложений."
+                    )
+                    return
+                results = await compare_saved_basket(database, catalog, user_id, address)
+                if not results:
+                    await message.reply_text(
+                        "Пока нет предложений, которые можно использовать для сравнения."
+                    )
+                    return
+                lines = ["Сравнение корзины по магазинам:"]
+                for result in results:
+                    if result.total is None:
+                        missing = ", ".join(result.missing_product_keys)
+                        lines.append(
+                            f"\\n{result.provider}: неполная корзина. "
+                            f"Не найдены: {missing}"
+                        )
+                    else:
+                        lines.append(
+                            f"\\n{result.provider}: {result.total:.2f} {result.currency}"
+                        )
+                lines.append(
+                    "\\n\\nРезультаты учитывают только товары с подтверждённым "
+                    "соответствием SKU и канонического ID."
                 )
+                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
                 return
+
             if text == "Избранное":
                 await message.reply_text("Избранное появится после подключения поиска товаров.")
                 return
