@@ -73,6 +73,20 @@ class Database:
                     );
                     CREATE INDEX IF NOT EXISTS idx_price_observations_lookup
                     ON price_observations(provider, external_id, address, observed_at);
+                    CREATE TABLE IF NOT EXISTS price_alert_deliveries (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        tracking_id INTEGER NOT NULL,
+                        observation_id INTEGER NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'pending'
+                            CHECK(status IN ('pending', 'sent')),
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        sent_at TEXT,
+                        UNIQUE(tracking_id, observation_id),
+                        FOREIGN KEY(tracking_id) REFERENCES price_tracking(id) ON DELETE CASCADE,
+                        FOREIGN KEY(observation_id) REFERENCES price_observations(id) ON DELETE CASCADE
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_price_alert_deliveries_pending
+                    ON price_alert_deliveries(status, id);
                     CREATE TABLE IF NOT EXISTS product_identity_map (
                         provider TEXT NOT NULL,
                         external_id TEXT NOT NULL,
@@ -185,7 +199,7 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 """
-                SELECT price, old_price, currency, availability, discount_kind,
+                SELECT id, price, old_price, currency, availability, discount_kind,
                        observed_at
                 FROM price_observations
                 WHERE provider = ? AND external_id = ? AND address = ?
@@ -415,6 +429,78 @@ class Database:
             {**dict(row), "target_price": Decimal(str(row["target_price"]))}
             for row in rows
         ]
+
+    def queue_price_alert(
+        self, telegram_id: int, tracking_id: int, observation_id: int
+    ) -> int | None:
+        """Queue one alert only when rule ownership and exact offer binding match.
+
+        Returns the delivery ID, or None when the rule/observation do not match
+        or this observation was already queued for the rule.
+        """
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO price_alert_deliveries
+                    (tracking_id, observation_id)
+                    SELECT r.id, o.id
+                    FROM price_tracking AS r
+                    JOIN price_observations AS o
+                      ON o.provider = r.provider
+                     AND o.external_id = r.external_id
+                     AND o.address = r.address
+                    WHERE r.id = ? AND r.telegram_id = ? AND r.is_active = 1
+                      AND o.id = ?
+                    """,
+                    (tracking_id, telegram_id, observation_id),
+                )
+                if cursor.rowcount == 0:
+                    return None
+                return int(cursor.lastrowid)
+
+    def get_pending_price_alerts(self, telegram_id: int) -> list[dict]:
+        """Return pending deliveries belonging to one Telegram user."""
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT d.id AS delivery_id, d.tracking_id, d.observation_id,
+                       r.product_query, r.target_price, r.provider, r.external_id,
+                       r.address, o.price, o.old_price, o.currency, o.observed_at
+                FROM price_alert_deliveries AS d
+                JOIN price_tracking AS r ON r.id = d.tracking_id
+                JOIN price_observations AS o ON o.id = d.observation_id
+                WHERE r.telegram_id = ? AND d.status = 'pending'
+                ORDER BY d.id
+                """,
+                (telegram_id,),
+            ).fetchall()
+        return [
+            {
+                **dict(row),
+                "target_price": Decimal(str(row["target_price"])),
+                "price": Decimal(row["price"]),
+                "old_price": Decimal(row["old_price"]) if row["old_price"] is not None else None,
+            }
+            for row in rows
+        ]
+
+    def mark_price_alert_sent(self, telegram_id: int, delivery_id: int) -> bool:
+        """Mark a queued alert sent after Telegram confirms successful delivery."""
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE price_alert_deliveries
+                    SET status = 'sent', sent_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status = 'pending'
+                      AND tracking_id IN (
+                          SELECT id FROM price_tracking WHERE telegram_id = ?
+                      )
+                    """,
+                    (delivery_id, telegram_id),
+                )
+        return cursor.rowcount > 0
 
     def deactivate_price_tracking(self, telegram_id: int, tracking_id: int) -> bool:
         """Deactivate only a rule owned by the given user."""
