@@ -28,7 +28,7 @@ async def run() -> None:
     shopoclick = ShopoclickService(settings.shopoclick_json_url)
 
     telegram_app = Application.builder().token(settings.bot_token).build()
-    setup_handlers(telegram_app, database, catalog, shopoclick)
+    setup_handlers(telegram_app, database, catalog, shopoclick, settings.base_url)
 
     runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret))
     app_initialized = False
@@ -127,7 +127,13 @@ def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Applic
             logger.exception("Invalid Telegram webhook payload")
             raise web.HTTPBadRequest(text="Invalid update") from None
 
+    async def address_page(_request: web.Request) -> web.Response:
+        from pathlib import Path
+        page = Path(__file__).with_name("address_map.html")
+        return web.Response(text=page.read_text(encoding="utf-8"), content_type="text/html")
+
     web_app.router.add_get("/health", health)
+    web_app.router.add_get("/address", address_page)
     web_app.router.add_post(webhook_path, telegram_webhook)
     return web_app
 
