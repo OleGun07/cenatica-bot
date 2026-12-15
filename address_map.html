@@ -3,43 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#f5f7f4">
 <title>Адрес доставки — Ценатика</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#17212b;background:#fff}
-header{padding:16px 16px 10px}h2{font-size:20px;margin:0 0 7px}p{margin:0;color:#52606d;font-size:13px;line-height:1.4}
-form{display:flex;gap:8px;padding:12px 16px}input{min-width:0;flex:1;padding:12px;border:1px solid #cbd5df;border-radius:10px;font-size:16px}
-button{border:0;border-radius:10px;padding:12px 14px;background:#16865b;color:white;font-size:15px;font-weight:600}
-button:disabled{opacity:.5}#map{display:none;height:34vh;min-height:220px;margin-top:8px}#status{padding:10px 16px;font-size:13px;line-height:1.4;min-height:42px;color:#52606d}
-#results{padding:0 16px;max-height:42vh;overflow:auto}.result{padding:12px 4px;border-bottom:1px solid #e8edf0;font-size:14px;line-height:1.35;background:white;color:#17212b;text-align:left;width:100%;font-weight:400}
-.bottom{padding:10px 16px 16px;display:grid;gap:8px}.bottom button{width:100%}.secondary{background:#e8f2ed;color:#176344}
-#mapHint{display:none;padding:8px 16px;color:#52606d;font-size:12px}
+:root{color-scheme:light;--ink:#17251f;--muted:#718078;--green:#16764f;--green-dark:#105d3e;--line:#e4eae5;--paper:#fff;--bg:#f4f7f3;--soft:#eaf3ed}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:560px;min-height:100vh;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom))}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:28px}
+.brand-mark{width:38px;height:38px;border-radius:13px;background:var(--green);display:grid;place-items:center;color:#fff;font-size:21px;font-weight:800;letter-spacing:-1px;box-shadow:0 5px 14px #16764f2b}
+.brand-name{font-size:17px;font-weight:750;letter-spacing:-.4px}
+.brand-caption{font-size:11px;color:var(--muted);margin-top:1px}
+h1{font-size:27px;line-height:1.13;letter-spacing:-.8px;margin:0 0 9px;font-weight:760}
+.intro{font-size:14px;color:var(--muted);margin:0 0 22px;max-width:430px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:15px;box-shadow:0 5px 22px #1a38200a}
+.field-label{display:block;font-size:12px;font-weight:700;color:#56665d;margin:0 0 8px}
+.search-row{display:flex;gap:8px}
+input{width:100%;min-width:0;height:49px;padding:0 14px;border:1px solid #dce5dd;border-radius:13px;background:#fbfcfb;color:var(--ink);font:inherit;font-size:15px;outline:none}
+input:focus{border-color:var(--green);box-shadow:0 0 0 3px #16764f18}
+button{border:0;cursor:pointer;font:inherit;font-weight:650;transition:transform .12s,opacity .12s}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+.primary{min-height:49px;padding:0 17px;border-radius:13px;background:var(--green);color:white;white-space:nowrap}
+.primary:active{background:var(--green-dark)}
+#results{display:grid;gap:8px;margin-top:12px}
+.result{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:13px;background:#fff;text-align:left;color:var(--ink);font-size:13px;line-height:1.4;font-weight:500}
+.result:active{background:var(--soft)}
+#mapCard{display:none;margin-top:14px}
+.map-heading{font-size:13px;font-weight:700;margin-bottom:4px}
+.map-subheading{font-size:12px;color:var(--muted);margin-bottom:10px}
+#map{height:250px;border-radius:14px;overflow:hidden;background:#e8eee8}
+#status{display:flex;align-items:flex-start;gap:9px;margin:14px 2px 0;padding:11px 12px;border-radius:12px;background:#edf2ed;color:#56665d;font-size:12px;line-height:1.4;min-height:42px}
+.status-dot{width:7px;height:7px;flex:0 0 7px;margin-top:4px;border-radius:50%;background:#8c9c91}
+.actions{display:grid;gap:9px;margin-top:14px}
+#confirm{width:100%;min-height:52px;border-radius:15px;background:var(--green);color:white;font-size:15px;box-shadow:0 5px 13px #16764f24}
+#locate{width:100%;min-height:46px;border-radius:14px;background:var(--soft);color:var(--green-dark);font-size:13px}
+.footnote{text-align:center;color:#8a968e;font-size:11px;margin:18px 0 0}
+@media(min-width:520px){.page{padding-top:30px}.brand{margin-bottom:34px}.panel{padding:18px}#map{height:290px}}
 </style>
 </head>
 <body>
-<header><h2>Адрес доставки</h2><p>Введите город, улицу и номер дома. Выберите точный адрес из списка. Карта откроется только после выбора результата.</p></header>
-<form id="search"><input id="query" placeholder="Например: Москва, Тверская, 7" autocomplete="street-address" required><button id="searchButton" type="submit">Найти</button></form>
-<div id="results"></div><div id="mapHint">Проверьте точку на карте. При необходимости передвиньте метку.</div><div id="map"></div>
-<div id="status">Введите адрес и нажмите «Найти».</div>
-<div class="bottom"><button id="confirm" type="button" disabled>Подтвердить адрес</button><button class="secondary" id="locate" type="button">Моё местоположение</button></div>
+<main class="page">
+  <div class="brand"><div class="brand-mark">ц</div><div><div class="brand-name">Ценатика</div><div class="brand-caption">Цены и скидки рядом</div></div></div>
+  <h1>Куда доставить заказ?</h1>
+  <p class="intro">Укажите адрес. Мы проверим его по карте и сохраним для подбора магазинов и цен.</p>
+  <section class="panel">
+    <label class="field-label" for="query">Адрес доставки</label>
+    <form id="search" class="search-row"><input id="query" placeholder="Город, улица, дом" autocomplete="street-address" required><button class="primary" id="searchButton" type="submit">Найти</button></form>
+    <div id="results"></div>
+  </section>
+  <section class="panel" id="mapCard">
+    <div class="map-heading">Проверьте точку на карте</div>
+    <div class="map-subheading">При необходимости переместите метку на нужный дом.</div>
+    <div id="map"></div>
+  </section>
+  <div id="status"><span class="status-dot"></span><span id="statusText">Введите адрес и нажмите «Найти».</span></div>
+  <div class="actions"><button id="confirm" type="button" disabled>Подтвердить адрес</button><button id="locate" type="button">Определить моё местоположение</button></div>
+  <p class="footnote">Адрес сохранится после подтверждения.</p>
+</main>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
-const status=document.getElementById('status'), results=document.getElementById('results');
-const query=document.getElementById('query'), confirmButton=document.getElementById('confirm');
-const mapBox=document.getElementById('map'), mapHint=document.getElementById('mapHint');
-let selected=null, selectedAddress='', marker=null, map=null, leafletPromise=null;
-let lastRequestAt=0;
+const status=document.getElementById('status'),statusText=document.getElementById('statusText'),results=document.getElementById('results');
+const query=document.getElementById('query'),confirmButton=document.getElementById('confirm');
+const mapBox=document.getElementById('map'),mapCard=document.getElementById('mapCard');
+let selected=null,selectedAddress='',marker=null,map=null,leafletPromise=null,lastRequestAt=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function setStatus(message){statusText.textContent=message;}
 async function api(url,options){
-  const wait=Math.max(0,1100-(Date.now()-lastRequestAt));
-  if(wait) await sleep(wait);
-  lastRequestAt=Date.now();
+  const wait=Math.max(0,1100-(Date.now()-lastRequestAt));if(wait)await sleep(wait);lastRequestAt=Date.now();
   const response=await fetch(url,{headers:{'Accept-Language':'ru',...(options?.headers||{})},...options});
-  if(!response.ok){
-    let message='Сервис временно недоступен.';
-    try{const body=await response.json();message=body.message||body.reason||message;}catch{}
-    throw new Error(message);
-  }
+  if(!response.ok){let message='Сервис временно недоступен.';try{const body=await response.json();message=body.message||body.reason||message;}catch{}throw new Error(message);}
   return response.json();
 }
 function loadLeaflet(){
@@ -47,101 +81,57 @@ function loadLeaflet(){
   leafletPromise=new Promise((resolve,reject)=>{
     const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(css);
     const script=document.createElement('script');script.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload=resolve;script.onerror=()=>reject(new Error('Не удалось загрузить карту. Используйте поиск адреса.'));document.head.appendChild(script);
-  });
-  return leafletPromise;
+    script.onload=resolve;script.onerror=()=>reject(new Error('Не удалось загрузить карту. Можно подтвердить найденный адрес без карты.'));document.head.appendChild(script);
+  });return leafletPromise;
 }
 async function showMap(lat,lon){
-  await loadLeaflet();
-  mapBox.style.display='block';mapHint.style.display='block';
-  if(!map){
-    map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-    map.on('click',e=>choosePoint(e.latlng.lat,e.latlng.lng));
-  }else{map.setView([lat,lon],17);}
-  setTimeout(()=>map.invalidateSize(),100);
-  if(!marker)marker=L.marker([lat,lon],{draggable:true}).addTo(map);
-  marker.setLatLng([lat,lon]);
-  marker.off('dragend').on('dragend',e=>{
-    const p=e.target.getLatLng();choosePoint(p.lat,p.lng);selectedAddress='';
-    status.textContent='Метка перемещена. Адрес будет уточнён по новой точке.';
-  });
+  await loadLeaflet();mapCard.style.display='block';
+  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>choosePoint(e.latlng.lat,e.latlng.lng));}
+  else map.setView([lat,lon],17);
+  setTimeout(()=>map.invalidateSize(),120);
+  if(!marker)marker=L.marker([lat,lon],{draggable:true}).addTo(map);marker.setLatLng([lat,lon]);
+  marker.off('dragend').on('dragend',e=>{const p=e.target.getLatLng();choosePoint(p.lat,p.lng);selectedAddress='';setStatus('Метка перемещена. Проверьте положение и подтвердите адрес.');});
 }
 function choosePoint(lat,lon,address=''){
-  selected={lat:Number(lat),lon:Number(lon)};
-  selectedAddress=address||'';
-  if(marker)marker.setLatLng([selected.lat,selected.lon]);
-  confirmButton.disabled=false;
-  status.textContent='Проверьте адрес и положение метки. Затем нажмите «Подтвердить адрес».';
+  selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';if(marker)marker.setLatLng([selected.lat,selected.lon]);
+  confirmButton.disabled=false;setStatus('Точка выбрана. Проверьте адрес и нажмите «Подтвердить адрес».');
 }
 document.getElementById('search').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const value=query.value.trim();
-  if(value.length<5){status.textContent='Укажите город, улицу и номер дома.';return;}
-  const button=document.getElementById('searchButton');button.disabled=true;confirmButton.disabled=true;
-  results.replaceChildren();selected=null;selectedAddress='';status.textContent='Ищем адрес…';
+  e.preventDefault();const value=query.value.trim();if(value.length<5){setStatus('Укажите город, улицу и номер дома.');return;}
+  const button=document.getElementById('searchButton');button.disabled=true;confirmButton.disabled=true;results.replaceChildren();selected=null;selectedAddress='';setStatus('Ищем адрес…');
   try{
     const found=await api('/geocode/search?q='+encodeURIComponent(value));
-    if(!found.length){status.textContent='Адрес не найден. Проверьте написание или уточните город и улицу.';return;}
+    if(!found.length){setStatus('Адрес не найден. Проверьте написание или уточните город и улицу.');return;}
     found.forEach(item=>{
       const option=document.createElement('button');option.type='button';option.className='result';option.textContent=item.display_name;
       option.addEventListener('click',async()=>{
         results.replaceChildren();query.value=item.display_name;
-        try{
-          await showMap(Number(item.lat),Number(item.lon));
-          choosePoint(item.lat,item.lon,item.display_name);
-        }catch(error){selected={lat:Number(item.lat),lon:Number(item.lon)};selectedAddress=item.display_name;confirmButton.disabled=false;status.textContent='Адрес найден. Карту загрузить не удалось, но адрес можно подтвердить по найденному результату.';}
-      });
-      results.appendChild(option);
-    });
-    status.textContent='Выберите свой дом из списка.';
-  }catch(error){status.textContent=error.message||'Ошибка поиска. Попробуйте ещё раз.';}
-  finally{button.disabled=false;}
+        try{await showMap(Number(item.lat),Number(item.lon));choosePoint(item.lat,item.lon,item.display_name);}
+        catch(error){selected={lat:Number(item.lat),lon:Number(item.lon)};selectedAddress=item.display_name;confirmButton.disabled=false;setStatus('Адрес найден. Можно подтвердить его без карты.');}
+      });results.appendChild(option);
+    });setStatus('Выберите свой дом из списка.');
+  }catch(error){setStatus(error.message||'Ошибка поиска. Попробуйте ещё раз.');}finally{button.disabled=false;}
 });
 confirmButton.addEventListener('click',async()=>{
-  if(!selected){status.textContent='Сначала выберите адрес из списка.';return;}
-  const initData=tg?.initData||'';
-  if(!initData){status.textContent='Откройте карту через Telegram, чтобы сохранить адрес.';return;}
-  confirmButton.disabled=true;status.textContent='Сохраняем адрес…';
+  if(!selected){setStatus('Сначала выберите адрес из списка.');return;}
+  const initData=tg?.initData||'';if(!initData){setStatus('Откройте страницу через Telegram, чтобы сохранить адрес.');return;}
+  confirmButton.disabled=true;setStatus('Сохраняем адрес…');
   try{
     let address=selectedAddress;
-    if(!address){
-      const result=await api('/geocode/reverse?lat='+encodeURIComponent(selected.lat)+'&lon='+encodeURIComponent(selected.lon));
-      if(!result?.display_name)throw new Error('Не удалось определить адрес по выбранной точке.');
-      address=result.display_name;
-    }
-    const saved=await fetch('/address/confirm',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({address:address.slice(0,500),latitude:selected.lat,longitude:selected.lon,init_data:initData})
-    });
-    if(!saved.ok){
-      let detail='Не удалось сохранить адрес. Попробуйте ещё раз.';
-      try{const body=await saved.json();detail=body.message||body.reason||detail;}catch{}
-      throw new Error(detail);
-    }
-    const result=await saved.json();
-    status.textContent='Адрес сохранён: '+result.address;
-    confirmButton.textContent='Адрес сохранён';
-    confirmButton.disabled=true;
-    tg?.HapticFeedback?.notificationOccurred('success');
-    setTimeout(()=>tg?.close(),1100);
-  }catch(error){
-    status.textContent=error.message||'Не удалось сохранить адрес. Попробуйте ещё раз.';
-    confirmButton.disabled=false;
-  }
+    if(!address){const result=await api('/geocode/reverse?lat='+encodeURIComponent(selected.lat)+'&lon='+encodeURIComponent(selected.lon));if(!result?.display_name)throw new Error('Не удалось определить адрес по выбранной точке.');address=result.display_name;}
+    const saved=await fetch('/address/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address:address.slice(0,500),latitude:selected.lat,longitude:selected.lon,init_data:initData})});
+    if(!saved.ok){let detail='Не удалось сохранить адрес. Попробуйте ещё раз.';try{const body=await saved.json();detail=body.message||body.reason||detail;}catch{}throw new Error(detail);}
+    const result=await saved.json();setStatus(result.notification_sent?'Адрес сохранён. Возвращаемся в Telegram…':'Адрес сохранён, но уведомление бота не отправлено.');confirmButton.textContent='Адрес сохранён';
+    tg?.HapticFeedback?.notificationOccurred('success');if(result.notification_sent)setTimeout(()=>tg?.close(),700);else confirmButton.disabled=false;
+  }catch(error){setStatus(error.message||'Не удалось сохранить адрес. Попробуйте ещё раз.');confirmButton.disabled=false;}
 });
 document.getElementById('locate').addEventListener('click',async()=>{
-  if(!navigator.geolocation){status.textContent='Геолокация недоступна. Найдите адрес через поиск.';return;}
-  status.textContent='Определяем местоположение…';
+  if(!navigator.geolocation){setStatus('Геолокация недоступна. Найдите адрес через поиск.');return;}
+  setStatus('Определяем местоположение…');
   navigator.geolocation.getCurrentPosition(async p=>{
-    try{
-      await showMap(p.coords.latitude,p.coords.longitude);
-      choosePoint(p.coords.latitude,p.coords.longitude);
-      selectedAddress='';
-      status.textContent='Местоположение определено. Подтвердите точку после проверки адреса.';
-    }catch(error){status.textContent=error.message;}
-  },()=>{status.textContent='Не удалось получить местоположение. Найдите адрес вручную.';},{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+    try{await showMap(p.coords.latitude,p.coords.longitude);choosePoint(p.coords.latitude,p.coords.longitude);selectedAddress='';setStatus('Местоположение определено. Проверьте адрес и подтвердите точку.');}
+    catch(error){setStatus(error.message);}
+  },()=>setStatus('Не удалось получить местоположение. Найдите адрес вручную.'),{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
 });
 </script>
-</body>
-</html>
+</body></html>
