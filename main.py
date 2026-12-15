@@ -11,7 +11,7 @@ from telegram.ext import Application
 from catalog import Catalog
 from config import Settings
 from database import Database
-from handlers import setup_handlers
+from handlers import keyboard, setup_handlers
 from shopoclick_service import ShopoclickService
 from price_alerts import deliver_pending_price_alerts
 from webapp_security import validate_telegram_init_data
@@ -208,15 +208,42 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
             or not (-180 <= longitude <= 180)
         ):
             raise web.HTTPBadRequest(text="Проверьте адрес и положение метки")
+        user_id = int(user["id"])
+        previous_address = database.get_address(user_id)
         try:
-            database.save_address(int(user["id"]), address, latitude, longitude)
-            saved_address = database.get_address(int(user["id"]))
+            database.save_address(user_id, address, latitude, longitude)
+            saved_address = database.get_address(user_id)
         except Exception:
             logger.exception("Could not save confirmed delivery address")
             raise web.HTTPInternalServerError(text="Не удалось сохранить адрес") from None
         if saved_address != address:
             raise web.HTTPInternalServerError(text="Не удалось проверить сохранение адреса")
-        return web.json_response({"status": "saved", "address": saved_address})
+
+        # Clear the pending address prompt created by /start.
+        telegram_app.user_data.get(user_id, {}).pop("awaiting_address", None)
+        if previous_address and previous_address != saved_address:
+            confirmation = "Адрес обновлён"
+        elif previous_address == saved_address:
+            confirmation = "Адрес подтверждён"
+        else:
+            confirmation = "Адрес сохранён"
+
+        notification_sent = True
+        try:
+            await telegram_app.bot.send_message(
+                chat_id=user_id,
+                text=f"✓ {confirmation}\\n\\n{saved_address}\\n\\nТеперь можно выбрать раздел в меню.",
+                reply_markup=keyboard(),
+            )
+        except Exception:
+            notification_sent = False
+            logger.exception("Address was saved, but Telegram confirmation could not be sent")
+
+        return web.json_response({
+            "status": "saved",
+            "address": saved_address,
+            "notification_sent": notification_sent,
+        })
 
     web_app.router.add_get("/health", health)
     web_app.router.add_get("/geocode/{kind:search|reverse}", geocode)
