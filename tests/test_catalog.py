@@ -68,6 +68,34 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(is_fresh(stale, now=now))
         self.assertFalse(is_fresh(future, now=now))
 
+    def test_offer_at_exact_24_hour_limit_is_fresh(self):
+        now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+        product = self.make_product(observed_at=now - timedelta(hours=24))
+        self.assertTrue(is_fresh(product, now=now))
+
+    def test_public_sale_discount_is_ranked_by_savings(self):
+        smaller = self.make_product(
+            "Small saving", "80", old_price=Decimal("100"),
+            discount_kind=DiscountKind.SALE,
+        )
+        larger = self.make_product(
+            "Large saving", "100", old_price=Decimal("150"),
+            discount_kind=DiscountKind.SALE,
+        )
+        regular = self.make_product(
+            "Regular", "50", old_price=Decimal("100"),
+            discount_kind=DiscountKind.NONE,
+        )
+        ranked = best_discounts([smaller, larger, regular], "Moscow")
+        self.assertEqual([p.name for p in ranked], ["Large saving", "Small saving"])
+
+    def test_private_offer_is_not_reported_as_public_discount(self):
+        personal = self.make_product(
+            "Personal", "50", old_price=Decimal("100"),
+            discount_kind=DiscountKind.PERSONAL,
+        )
+        self.assertEqual(best_discounts([personal], "Moscow"), [])
+
     def test_address_comparison_is_case_insensitive(self):
         product = self.make_product(address="Moscow, Tverskaya 10")
         self.assertTrue(is_comparable(product, "moscow, TVERSKAYA 10"))
