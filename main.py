@@ -2,7 +2,6 @@
 import os
 import logging
 import asyncio
-import re
 import urllib.request
 import urllib.error
 
@@ -14,10 +13,14 @@ from telegram.ext import (
     Application,
     CommandHandler,
     CallbackQueryHandler,
-    ContextTypes,
     MessageHandler,
+    ContextTypes,
     filters,
 )
+
+# --------------------------------------------------
+# НАСТРОЙКИ
+# --------------------------------------------------
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -28,6 +31,11 @@ TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
 PORT = int(os.getenv("PORT", "10000"))
+
+
+# --------------------------------------------------
+# ВРЕМЕННЫЕ ТЕСТОВЫЕ ДАННЫЕ
+# --------------------------------------------------
 
 DEALS = [
     {
@@ -51,22 +59,31 @@ DEALS = [
 ]
 
 
+# --------------------------------------------------
+# ФОРМАТИРОВАНИЕ ТОВАРОВ
+# --------------------------------------------------
+
 def format_deal(deal):
     discount = round(
         (deal["old_price"] - deal["price"])
         / deal["old_price"] * 100
     )
+
     saving = deal["old_price"] - deal["price"]
 
     return (
         f"🛒 {deal['name']}\n"
         f"🏪 {deal['store']}\n"
-        f"💰 Цена: {deal['price']} ₽\n"
+        f"Цена: {deal['price']} ₽\n"
         f"Старая цена: {deal['old_price']} ₽\n"
-        f"🔥 Скидка: {discount}%\n"
+        f"Скидка: {discount}%\n"
         f"Экономия: {saving} ₽"
     )
 
+
+# --------------------------------------------------
+# ГЛАВНОЕ МЕНЮ
+# --------------------------------------------------
 
 async def show_menu(message, context):
     address = context.user_data.get("address", "Не указан")
@@ -74,13 +91,13 @@ async def show_menu(message, context):
     keyboard = [
         [
             InlineKeyboardButton(
-                "🔥 Лучшие скидки",
+                "Лучшие скидки",
                 callback_data="deals",
             )
         ],
         [
             InlineKeyboardButton(
-                "📍 Изменить адрес",
+                "Изменить адрес",
                 callback_data="change_address",
             )
         ],
@@ -93,17 +110,25 @@ async def show_menu(message, context):
     )
 
 
+# --------------------------------------------------
+# КОМАНДА /START
+# --------------------------------------------------
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["awaiting_address"] = True
 
     await update.message.reply_text(
-        "Привет! Я Ценатика 🛒\n\n"
+        "Привет! Я Ценатика.\n\n"
         "Помогаю находить скидки и сравнивать цены.\n\n"
         "Для начала укажи адрес доставки.\n"
         "Напиши город, улицу и номер дома.\n\n"
         "Например: Москва, Тверская улица, дом 10"
     )
 
+
+# --------------------------------------------------
+# ПОЛУЧЕНИЕ АДРЕСА
+# --------------------------------------------------
 
 async def receive_address(
     update: Update,
@@ -116,7 +141,7 @@ async def receive_address(
 
     if len(address) < 8:
         await update.message.reply_text(
-            "Адрес выглядит слишком коротким. "
+            "Адрес слишком короткий. "
             "Укажи город, улицу и номер дома."
         )
         return
@@ -125,8 +150,13 @@ async def receive_address(
     context.user_data["awaiting_address"] = False
 
     await update.message.reply_text("Адрес сохранён.")
+
     await show_menu(update.message, context)
 
+
+# --------------------------------------------------
+# ОБРАБОТКА КНОПОК
+# --------------------------------------------------
 
 async def show_deals(
     update: Update,
@@ -155,48 +185,15 @@ async def handle_buttons(
         )
 
 
-def check_lavka_site():
-    url = "https://lavka.yandex.ru/"
+# --------------------------------------------------
+# ПАРСЕР HTML
+# --------------------------------------------------
 
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0"},
-    )
+class SiteHTMLParser(HTMLParser):
 
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            status = response.status
-            html = response.read(500000).decode(
-                "utf-8",
-                errors="ignore",
-            )
-
-            return (
-                f"Сайт Яндекс Лавки доступен.\n"
-                f"HTTP-статус: {status}\n"
-                f"Получено символов HTML: {len(html)}\n\n"
-                "Это предварительная проверка сайта. "
-                "Получение каталога и цен пока не проверено."
-            )
-
-    except urllib.error.HTTPError as error:
-        return (
-            f"Сайт ответил ошибкой HTTP: {error.code}\n"
-            "Автоматическое получение каталога пока не подтверждено."
-        )
-
-    except Exception as error:
-        logging.warning("Ошибка проверки Лавки: %s", error)
-
-        return (
-            "Не удалось подключиться к Яндекс Лавке.\n"
-            f"Тип ошибки: {type(error).__name__}"
-        )
-
-
-class LavkaHTMLParser(HTMLParser):
     def __init__(self):
         super().__init__()
+
         self.title = ""
         self.in_title = False
         self.scripts = []
@@ -219,12 +216,18 @@ class LavkaHTMLParser(HTMLParser):
             self.title += data
 
 
-def inspect_lavka_site():
-    url = "https://lavka.yandex.ru/"
+# --------------------------------------------------
+# УНИВЕРСАЛЬНАЯ ПРОВЕРКА САЙТА
+# --------------------------------------------------
 
+def inspect_site(url, site_name):
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "Mozilla/5.0"},
+        headers={
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "ru-RU,ru;q=0.9",
+        },
     )
 
     try:
@@ -237,8 +240,10 @@ def inspect_lavka_site():
             final_url = response.geturl()
             status = response.status
 
-        parser = LavkaHTMLParser()
+        parser = SiteHTMLParser()
         parser.feed(html)
+
+        lower_html = html.lower()
 
         keywords = [
             "catalog",
@@ -252,44 +257,89 @@ def inspect_lavka_site():
         ]
 
         lines = [
-            "Результат изучения страницы Яндекс Лавки",
+            f"Результат изучения сайта: {site_name}",
             f"HTTP-статус: {status}",
             f"Размер HTML: {len(html)} символов",
-            f"Адрес страницы: {final_url}",
-            f"Заголовок: {parser.title.strip() or 'Не найден'}",
+            f"Конечный адрес: {final_url}",
+            f"Заголовок страницы: {parser.title.strip() or 'Не найден'}",
             "",
             "Упоминания ключевых слов:",
         ]
 
-        lower_html = html.lower()
-
         for word in keywords:
-            count = lower_html.count(word)
-            lines.append(f"{word}: {count}")
+            lines.append(
+                f"{word}: {lower_html.count(word)}"
+            )
 
-        lines.append("")
-        lines.append(
-            f"Найдено JavaScript-файлов: {len(parser.scripts)}"
-        )
+        lines.extend([
+            "",
+            f"Найдено JavaScript-файлов: {len(parser.scripts)}",
+            "Первые JavaScript-файлы:",
+        ])
 
-        lines.append("Список первых JavaScript-файлов:")
-
-        for script in parser.scripts[:12]:
-            lines.append(urljoin(final_url, script))
-
-        if not parser.scripts:
-            lines.append("Подключённые файлы не найдены.")
+        if parser.scripts:
+            for script in parser.scripts[:12]:
+                lines.append(
+                    urljoin(final_url, script)
+                )
+        else:
+            lines.append("Не найдены.")
 
         return "\n".join(lines)
 
     except urllib.error.HTTPError as error:
-        return f"Ошибка HTTP при изучении страницы: {error.code}"
+        return (
+            f"Сайт {site_name} ответил ошибкой HTTP: "
+            f"{error.code}"
+        )
 
     except Exception as error:
-        logging.warning("Ошибка изучения Лавки: %s", error)
+        logging.warning(
+            "Ошибка проверки %s: %s",
+            site_name,
+            error,
+        )
 
         return (
-            "Не удалось изучить страницу.\n"
+            f"Не удалось проверить сайт {site_name}.\n"
+            f"Тип ошибки: {type(error).__name__}"
+        )
+
+
+# --------------------------------------------------
+# ПРОВЕРКА ЯНДЕКС ЛАВКИ
+# --------------------------------------------------
+
+def check_lavka_site():
+    url = "https://lavka.yandex.ru/"
+
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            html = response.read(500000).decode(
+                "utf-8",
+                errors="ignore",
+            )
+
+            return (
+                "Результат проверки Яндекс Лавки\n"
+                f"HTTP-статус: {response.status}\n"
+                f"Конечный адрес: {response.geturl()}\n"
+                f"Получено символов HTML: {len(html)}"
+            )
+
+    except urllib.error.HTTPError as error:
+        return f"Яндекс Лавка ответила ошибкой HTTP: {error.code}"
+
+    except Exception as error:
+        logging.warning("Ошибка проверки Лавки: %s", error)
+
+        return (
+            "Не удалось подключиться к Яндекс Лавке.\n"
             f"Тип ошибки: {type(error).__name__}"
         )
 
@@ -307,6 +357,10 @@ async def check_lavka(
     await update.message.reply_text(result)
 
 
+# --------------------------------------------------
+# ИЗУЧЕНИЕ HTML ЯНДЕКС ЛАВКИ
+# --------------------------------------------------
+
 async def inspect_lavka(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -315,14 +369,48 @@ async def inspect_lavka(
         "Изучаю HTML-страницу Яндекс Лавки..."
     )
 
-    result = await asyncio.to_thread(inspect_lavka_site)
+    result = await asyncio.to_thread(
+        inspect_site,
+        "https://lavka.yandex.ru/",
+        "Яндекс Лавка",
+    )
 
-    # Telegram ограничивает длину одного сообщения.
-    for start in range(0, len(result), 3500):
-        await update.message.reply_text(result[start:start + 3500])
+    for start_index in range(0, len(result), 3500):
+        await update.message.reply_text(
+            result[start_index:start_index + 3500]
+        )
 
+
+# --------------------------------------------------
+# ПРОВЕРКА САМОКАТА
+# --------------------------------------------------
+
+async def check_samokat(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await update.message.reply_text(
+        "Проверяю сайт Самоката..."
+    )
+
+    result = await asyncio.to_thread(
+        inspect_site,
+        "https://samokat.ru/",
+        "Самокат",
+    )
+
+    for start_index in range(0, len(result), 3500):
+        await update.message.reply_text(
+            result[start_index:start_index + 3500]
+        )
+
+
+# --------------------------------------------------
+# ЗАПУСК БОТА
+# --------------------------------------------------
 
 def main():
+
     if not TOKEN:
         raise RuntimeError("Не задан BOT_TOKEN")
 
@@ -334,10 +422,13 @@ def main():
 
     app = Application.builder().token(TOKEN).build()
 
+    # Команды
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("checklavka", check_lavka))
     app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
+    app.add_handler(CommandHandler("checksamokat", check_samokat))
 
+    # Текстовые сообщения и адрес
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -345,6 +436,7 @@ def main():
         )
     )
 
+    # Кнопки
     app.add_handler(
         CallbackQueryHandler(
             show_deals,
@@ -359,6 +451,7 @@ def main():
         )
     )
 
+    # Webhook для Render
     app.run_webhook(
         listen="0.0.0.0",
         port=PORT,
