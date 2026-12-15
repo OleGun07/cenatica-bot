@@ -10,6 +10,7 @@ from catalog import Catalog
 from config import Settings
 from database import Database
 from handlers import setup_handlers
+from shopoclick_service import ShopoclickService
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -23,9 +24,10 @@ async def run() -> None:
     database = Database(settings.database_path)
     database.initialize()
     catalog = Catalog()
+    shopoclick = ShopoclickService(settings.shopoclick_json_url)
 
     telegram_app = Application.builder().token(settings.bot_token).build()
-    setup_handlers(telegram_app, database, catalog)
+    setup_handlers(telegram_app, database, catalog, shopoclick)
 
     runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret))
     app_initialized = False
