@@ -27,49 +27,80 @@ async def run() -> None:
     telegram_app = Application.builder().token(settings.bot_token).build()
     setup_handlers(telegram_app, database, catalog)
 
-    await telegram_app.initialize()
-    await telegram_app.start()
+    runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret))
+    app_initialized = False
+    app_started = False
+    runner_setup = False
+    webhook_set = False
 
+    try:
+        await telegram_app.initialize()
+        app_initialized = True
+
+        await telegram_app.start()
+        app_started = True
+
+        await runner.setup()
+        runner_setup = True
+        site = web.TCPSite(runner, host="0.0.0.0", port=settings.port)
+        await site.start()
+
+        await telegram_app.bot.set_webhook(
+            url=f"{settings.base_url}/telegram/{settings.webhook_secret}",
+            secret_token=settings.webhook_secret,
+            drop_pending_updates=True,
+        )
+        webhook_set = True
+        logger.info("Cenatica started on port %s", settings.port)
+
+        await asyncio.Event().wait()
+    finally:
+        # Cleanup each successfully initialized resource even if a later startup
+        # step fails. One cleanup error must not prevent the remaining steps.
+        if webhook_set:
+            try:
+                await telegram_app.bot.delete_webhook()
+            except Exception:
+                logger.exception("Failed to delete Telegram webhook during shutdown")
+        if runner_setup:
+            try:
+                await runner.cleanup()
+            except Exception:
+                logger.exception("Failed to clean up HTTP server")
+        if app_started:
+            try:
+                await telegram_app.stop()
+            except Exception:
+                logger.exception("Failed to stop Telegram application")
+        if app_initialized:
+            try:
+                await telegram_app.shutdown()
+            except Exception:
+                logger.exception("Failed to shut down Telegram application")
+
+
+def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Application:
     web_app = web.Application()
-    webhook_path = f"/telegram/{settings.webhook_secret}"
+    webhook_path = f"/telegram/{webhook_secret}"
 
-    async def health(_request):
+    async def health(_request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "service": "cenatica-bot"})
 
-    async def telegram_webhook(request):
-        if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != settings.webhook_secret:
+    async def telegram_webhook(request: web.Request) -> web.Response:
+        if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != webhook_secret:
             raise web.HTTPUnauthorized(text="Invalid secret")
         try:
             payload = await request.json()
             update = Update.de_json(payload, telegram_app.bot)
             await telegram_app.update_queue.put(update)
             return web.Response(text="OK")
-        except Exception:
-            logger.exception("Failed to process Telegram webhook payload")
-            raise web.HTTPBadRequest(text="Invalid update")
+        except (ValueError, TypeError, KeyError):
+            logger.exception("Invalid Telegram webhook payload")
+            raise web.HTTPBadRequest(text="Invalid update") from None
 
     web_app.router.add_get("/health", health)
     web_app.router.add_post(webhook_path, telegram_webhook)
-
-    runner = web.AppRunner(web_app)
-    await runner.setup()
-    site = web.TCPSite(runner, host="0.0.0.0", port=settings.port)
-    await site.start()
-
-    await telegram_app.bot.set_webhook(
-        url=f"{settings.base_url}{webhook_path}",
-        secret_token=settings.webhook_secret,
-        drop_pending_updates=True,
-    )
-    logger.info("Cenatica started on port %s", settings.port)
-
-    try:
-        await asyncio.Event().wait()
-    finally:
-        await telegram_app.bot.delete_webhook()
-        await runner.cleanup()
-        await telegram_app.stop()
-        await telegram_app.shutdown()
+    return web_app
 
 
 if __name__ == "__main__":
