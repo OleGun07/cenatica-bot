@@ -74,16 +74,62 @@ class DatabaseTests(unittest.TestCase):
         )
 
     def test_favorite_can_be_added_listed_and_removed(self):
-        self.assertTrue(self.database.add_favorite(123, "milk-1l"))
-        self.assertFalse(self.database.add_favorite(123, "milk-1l"))
-        self.assertEqual(self.database.get_favorites(123), ["milk-1l"])
+        self.assertTrue(self.database.add_favorite(123, "milk-1l", "Молоко 1 л"))
+        self.assertFalse(self.database.add_favorite(123, "milk-1l", "Молоко 1 л"))
+        self.assertEqual(
+            self.database.get_favorites(123),
+            [{"product_key": "milk-1l", "product_name": "Молоко 1 л"}],
+        )
         self.assertTrue(self.database.remove_favorite(123, "milk-1l"))
         self.assertFalse(self.database.remove_favorite(123, "milk-1l"))
         self.assertEqual(self.database.get_favorites(123), [])
 
     def test_favorites_are_isolated_by_user(self):
-        self.database.add_favorite(123, "milk-1l")
+        self.database.add_favorite(123, "milk-1l", "Молоко 1 л")
         self.assertEqual(self.database.get_favorites(456), [])
+
+    def test_existing_favorites_schema_is_migrated(self):
+        legacy = Database(":memory:")
+        with legacy.connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE users (
+                    telegram_id INTEGER PRIMARY KEY,
+                    address TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE favorites (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    telegram_id INTEGER NOT NULL,
+                    product_key TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(telegram_id, product_key),
+                    FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute("INSERT INTO users (telegram_id) VALUES (123)")
+            connection.execute(
+                "INSERT INTO favorites (telegram_id, product_key) VALUES (123, 'legacy-key')"
+            )
+        legacy.initialize()
+        self.assertEqual(
+            legacy.get_favorites(123),
+            [{"product_key": "legacy-key", "product_name": ""}],
+        )
+        self.assertTrue(legacy.add_favorite(123, "new-key", "Новый товар"))
+
+    def test_favorite_name_can_be_refreshed(self):
+        self.database.add_favorite(123, "milk-1l", "Молоко")
+        self.database.add_favorite(123, "milk-1l", "Молоко 1 л")
+        self.assertEqual(
+            self.database.get_favorites(123)[0]["product_name"], "Молоко 1 л"
+        )
 
     def test_blank_favorite_key_is_rejected(self):
         with self.assertRaises(ValueError):
