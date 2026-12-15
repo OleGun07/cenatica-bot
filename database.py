@@ -54,8 +54,64 @@ class Database:
                         UNIQUE(telegram_id, product_key),
                         FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
                     );
+                    CREATE TABLE IF NOT EXISTS product_identity_map (
+                        provider TEXT NOT NULL,
+                        external_id TEXT NOT NULL,
+                        canonical_id TEXT NOT NULL,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY(provider, external_id)
+                    );
                     """
                 )
+
+    def register_product_identity(
+        self, provider: str, external_id: str, canonical_id: str
+    ) -> None:
+        """Persist an explicit SKU mapping; reject attempts to remap an existing SKU."""
+        provider = provider.strip()
+        external_id = external_id.strip()
+        canonical_id = canonical_id.strip()
+        if not provider or not external_id or not canonical_id:
+            raise ValueError("provider, external_id and canonical_id must not be empty")
+        with closing(self.connect()) as connection:
+            with connection:
+                row = connection.execute(
+                    """
+                    SELECT canonical_id FROM product_identity_map
+                    WHERE provider = ? AND external_id = ?
+                    """,
+                    (provider, external_id),
+                ).fetchone()
+                if row:
+                    if row["canonical_id"] != canonical_id:
+                        raise ValueError(
+                            f"mapping already exists for {provider}:{external_id}"
+                        )
+                    return
+                connection.execute(
+                    """
+                    INSERT INTO product_identity_map
+                    (provider, external_id, canonical_id)
+                    VALUES (?, ?, ?)
+                    """,
+                    (provider, external_id, canonical_id),
+                )
+
+    def resolve_product_identity(self, provider: str, external_id: str) -> str | None:
+        """Resolve only an exact provider + external SKU pair."""
+        provider = provider.strip()
+        external_id = external_id.strip()
+        if not provider or not external_id:
+            return None
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT canonical_id FROM product_identity_map
+                WHERE provider = ? AND external_id = ?
+                """,
+                (provider, external_id),
+            ).fetchone()
+        return row["canonical_id"] if row else None
 
     def get_address(self, telegram_id: int):
         with closing(self.connect()) as connection:
