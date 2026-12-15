@@ -73,6 +73,22 @@ class DatabaseTests(unittest.TestCase):
             "milk-1l",
         )
 
+    def test_favorite_can_be_added_listed_and_removed(self):
+        self.assertTrue(self.database.add_favorite(123, "milk-1l"))
+        self.assertFalse(self.database.add_favorite(123, "milk-1l"))
+        self.assertEqual(self.database.get_favorites(123), ["milk-1l"])
+        self.assertTrue(self.database.remove_favorite(123, "milk-1l"))
+        self.assertFalse(self.database.remove_favorite(123, "milk-1l"))
+        self.assertEqual(self.database.get_favorites(123), [])
+
+    def test_favorites_are_isolated_by_user(self):
+        self.database.add_favorite(123, "milk-1l")
+        self.assertEqual(self.database.get_favorites(456), [])
+
+    def test_blank_favorite_key_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.database.add_favorite(123, " ")
+
     def test_basket_item_can_be_added_and_read(self):
         self.database.add_basket_item(123, "milk_1l", "2")
         self.assertEqual(
