@@ -27,6 +27,9 @@ button:disabled{opacity:.45;cursor:default}
 .primary{min-height:49px;padding:0 17px;border-radius:13px;background:var(--green);color:white;white-space:nowrap}
 .primary:active{background:var(--green-dark)}
 #results{display:grid;gap:8px;margin-top:12px}
+#suggestions{display:grid;gap:7px;margin-top:8px}
+.suggestion{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;color:var(--ink);font-size:13px;line-height:1.4;font-weight:500}
+.suggestion:active{background:var(--soft)}
 .result{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:13px;background:#fff;text-align:left;color:var(--ink);font-size:13px;line-height:1.4;font-weight:500}
 .result:active{background:var(--soft)}
 #mapCard{display:none;margin-top:14px}
@@ -50,6 +53,7 @@ button:disabled{opacity:.45;cursor:default}
   <section class="panel">
     <label class="field-label" for="query">Адрес доставки</label>
     <form id="search" class="search-row"><input id="query" placeholder="Город, улица, дом" autocomplete="street-address" required><button class="primary" id="searchButton" type="submit">Найти</button></form>
+    <div id="suggestions" aria-live="polite"></div>
     <div id="results"></div>
   </section>
   <section class="panel" id="mapCard">
@@ -65,9 +69,11 @@ button:disabled{opacity:.45;cursor:default}
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const status=document.getElementById('status'),statusText=document.getElementById('statusText'),results=document.getElementById('results');
+const suggestions=document.getElementById('suggestions');
 const query=document.getElementById('query'),confirmButton=document.getElementById('confirm');
 const mapBox=document.getElementById('map'),mapCard=document.getElementById('mapCard');
 let selected=null,selectedAddress='',marker=null,map=null,leafletPromise=null,lastRequestAt=0;
+let suggestionTimer=null,suggestionController=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function setStatus(message){statusText.textContent=message;}
 async function api(url,options){
@@ -96,8 +102,50 @@ function choosePoint(lat,lon,address=''){
   selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';if(marker)marker.setLatLng([selected.lat,selected.lon]);
   confirmButton.disabled=false;setStatus('Точка выбрана. Проверьте адрес и нажмите «Подтвердить адрес».');
 }
+function clearSuggestions(){
+  suggestions.replaceChildren();
+}
+function selectAddressSuggestion(item){
+  clearSuggestions();results.replaceChildren();query.value=item.display_name;
+  selected=null;selectedAddress='';
+  showMap(Number(item.lat),Number(item.lon)).then(()=>{
+    choosePoint(item.lat,item.lon,item.display_name);
+  }).catch(()=>{
+    selected={lat:Number(item.lat),lon:Number(item.lon)};
+    selectedAddress=item.display_name;confirmButton.disabled=false;
+    setStatus('Адрес найден. Можно подтвердить его без карты.');
+  });
+}
+query.addEventListener('input',()=>{
+  clearTimeout(suggestionTimer);
+  if(suggestionController)suggestionController.abort();
+  selected=null;selectedAddress='';confirmButton.disabled=true;
+  const value=query.value.trim();
+  if(value.length<3){clearSuggestions();return;}
+  suggestionTimer=setTimeout(async()=>{
+    const controller=new AbortController();suggestionController=controller;
+    try{
+      const response=await fetch('/geocode/suggest?q='+encodeURIComponent(value),{
+        signal:controller.signal,headers:{'Accept-Language':'ru'}
+      });
+      if(!response.ok)throw new Error('Suggestions unavailable');
+      const items=await response.json();
+      if(query.value.trim()!==value)return;
+      clearSuggestions();
+      items.forEach(item=>{
+        const option=document.createElement('button');option.type='button';
+        option.className='suggestion';option.textContent=item.display_name;
+        option.addEventListener('click',()=>selectAddressSuggestion(item));
+        suggestions.appendChild(option);
+      });
+    }catch(error){
+      if(error.name!=='AbortError')clearSuggestions();
+    }
+  },350);
+});
 document.getElementById('search').addEventListener('submit',async e=>{
-  e.preventDefault();const value=query.value.trim();if(value.length<5){setStatus('Укажите город, улицу и номер дома.');return;}
+  e.preventDefault();clearTimeout(suggestionTimer);if(suggestionController)suggestionController.abort();clearSuggestions();
+  const value=query.value.trim();if(value.length<5){setStatus('Укажите город, улицу и номер дома.');return;}
   const button=document.getElementById('searchButton');button.disabled=true;confirmButton.disabled=true;results.replaceChildren();selected=null;selectedAddress='';setStatus('Ищем адрес…');
   try{
     const found=await api('/geocode/search?q='+encodeURIComponent(value));
