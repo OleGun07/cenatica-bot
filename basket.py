@@ -25,7 +25,7 @@ class BasketItem:
 @dataclass(frozen=True)
 class ProviderBasket:
     provider: str
-    total: Decimal
+    total: Decimal | None
     currency: str
     lines: tuple[tuple[str, Decimal], ...]
     missing_product_keys: tuple[str, ...]
@@ -36,7 +36,7 @@ def compare_basket(
     offers: list[tuple[str, Product]],
     address: str,
 ) -> list[ProviderBasket]:
-    """Compare complete baskets per provider; never mix shops in one total.
+    """Compare baskets per provider; incomplete baskets have no total.
 
     offers are (product_key, Product) pairs. The product_key must be assigned
     by a trusted catalog mapping, not inferred from a similar product name.
@@ -59,7 +59,7 @@ def compare_basket(
 
         selected: list[tuple[str, Decimal]] = []
         missing: list[str] = []
-        total = Decimal("0")
+        subtotal = Decimal("0")
 
         for item in items:
             candidates = [
@@ -71,13 +71,13 @@ def compare_basket(
                 continue
             offer = min(candidates, key=lambda product: product.price)
             line_total = offer.price * item.quantity
-            total += line_total
+            subtotal += line_total
             selected.append((item.product_key, line_total))
 
         results.append(
             ProviderBasket(
                 provider=provider,
-                total=total,
+                total=None if missing else subtotal,
                 currency=currency,
                 lines=tuple(selected),
                 missing_product_keys=tuple(missing),
@@ -88,7 +88,7 @@ def compare_basket(
         results,
         key=lambda result: (
             bool(result.missing_product_keys),
-            result.total,
+            result.total if result.total is not None else Decimal("Infinity"),
             result.provider.casefold(),
         ),
     )
