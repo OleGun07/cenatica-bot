@@ -283,8 +283,8 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             context.user_data["selected_product"] = selected
             context.user_data["awaiting_product_quantity"] = True
             await message.reply_text(
-                f"Выбран товар: {selected.name}\\n"
-                f"{selected.provider}: {selected.price} {selected.currency}\\n\\n"
+                f"Выбран товар: {selected.name}\n"
+                f"{selected.provider}: {selected.price} {selected.currency}\n\n"
                 "Введите количество. Например: 2 или 0,5."
             )
             return
@@ -308,7 +308,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             context.user_data.pop("selected_product", None)
             context.user_data.pop("search_results", None)
             await message.reply_text(
-                f"Добавлено в корзину: {selected.name} — {quantity}\\n\\n"
+                f"Добавлено в корзину: {selected.name} — {quantity}\n\n"
                 + basket_text(database.get_basket(user_id)),
                 reply_markup=keyboard(),
             )
@@ -332,11 +332,11 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                     if product.old_price is not None else ""
                 )
                 lines.append(
-                    f"{index}. {product.name}\\n"
+                    f"{index}. {product.name}\n"
                     f"{product.provider}: {product.price} {product.currency}{suffix}"
                 )
             context.user_data["awaiting_product_selection"] = True
-            await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
+            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
 
         await message.reply_text("Выберите раздел с помощью кнопок меню или отправьте /help.")
