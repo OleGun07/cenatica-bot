@@ -14,11 +14,15 @@ logger = logging.getLogger(__name__)
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
     ["Найти товар", "Корзина"],
-    ["Добавить в корзину", "Удалить из корзины"],
-    ["Очистить корзину", "Сравнить корзину"],
+    ["Добавить в корзину", "Изменить количество"],
+    ["Удалить из корзины", "Очистить корзину"],
+    ["Сравнить корзину"],
     ["Избранное", "Отслеживание цены"],
     ["Изменить адрес"],
 ]
+MENU_ACTIONS = {item for row in MENU for item in row}
+PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
+                "awaiting_basket_quantity", "awaiting_search")
 
 
 def keyboard():
@@ -29,12 +33,24 @@ def normalize_product_key(name: str) -> str:
     return re.sub(r"\s+", " ", name.strip()).casefold()
 
 
+def clear_pending(context: ContextTypes.DEFAULT_TYPE) -> None:
+    for key in PENDING_KEYS:
+        context.user_data.pop(key, None)
+
+
+def parse_quantity(value: str) -> Decimal:
+    quantity = Decimal(value.strip().replace(",", "."))
+    if not quantity.is_finite() or quantity <= 0 or quantity > 999:
+        raise InvalidOperation
+    return quantity
+
+
 def basket_text(items: list[dict]) -> str:
     if not items:
         return "Корзина пока пуста."
     lines = ["Текущая корзина:"]
     for index, item in enumerate(items, start=1):
-        lines.append(f"{index}. {item['product_key']} — {item['quantity']} шт.")
+        lines.append(f"{index}. {item['product_key']} — {item['quantity']}")
     lines.append(
         "\nТовары добавлены вручную. Для сравнения между магазинами "
         "потребуется сопоставление одинаковых товаров по бренду и объёму."
@@ -53,6 +69,7 @@ def services_unavailable_text() -> str:
 
 def setup_handlers(application, database: Database, catalog: Catalog) -> None:
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        clear_pending(context)
         user_id = update.effective_user.id
         address = database.get_address(user_id)
         if address:
@@ -69,9 +86,11 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             )
 
     async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        clear_pending(context)
         await update.effective_message.reply_text(
             "Укажите адрес доставки, затем выберите раздел в меню. "
-            "Корзину можно наполнять вручную. Каталоги магазинов ещё не подключены."
+            "Корзину можно наполнять вручную. Каталоги магазинов ещё не подключены.",
+            reply_markup=keyboard(),
         )
 
     async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -80,6 +99,10 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             return
         text = message.text.strip()
         user_id = update.effective_user.id
+
+        # Menu selections always cancel an unfinished text-entry operation.
+        if text in MENU_ACTIONS:
+            clear_pending(context)
 
         if text == "Изменить адрес":
             context.user_data["awaiting_address"] = True
@@ -91,7 +114,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 await message.reply_text("Адрес слишком короткий. Укажите город, улицу и номер дома.")
                 return
             database.save_address(user_id, text)
-            context.user_data["awaiting_address"] = False
+            context.user_data.pop("awaiting_address", None)
             await message.reply_text(
                 f"Адрес сохранён: {text}\n\nВыберите раздел.",
                 reply_markup=keyboard(),
@@ -99,7 +122,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             return
 
         if text == "Корзина":
-            await message.reply_text(basket_text(database.get_basket(user_id)))
+            await message.reply_text(basket_text(database.get_basket(user_id)), reply_markup=keyboard())
             return
 
         if text == "Добавить в корзину":
@@ -110,6 +133,19 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             )
             return
 
+        if text == "Изменить количество":
+            items = database.get_basket(user_id)
+            if not items:
+                await message.reply_text("Корзина пуста. Сначала добавьте товар.")
+                return
+            context.user_data["awaiting_basket_quantity"] = True
+            await message.reply_text(
+                basket_text(items)
+                + "\n\nВведите название товара и новое количество через вертикальную черту. "
+                "Например: молоко 1 л | 2,5"
+            )
+            return
+
         if context.user_data.pop("awaiting_basket_add", False):
             parts = text.rsplit("|", 1)
             if len(parts) != 2 or not parts[0].strip():
@@ -117,9 +153,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 await message.reply_text("Формат: название товара | количество. Например: Молоко 1 л | 2")
                 return
             try:
-                quantity = Decimal(parts[1].strip())
-                if not quantity.is_finite() or quantity <= 0 or quantity > 999:
-                    raise InvalidOperation
+                quantity = parse_quantity(parts[1])
             except (InvalidOperation, ValueError):
                 context.user_data["awaiting_basket_add"] = True
                 await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
@@ -127,8 +161,32 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             product_key = normalize_product_key(parts[0])
             database.add_basket_item(user_id, product_key, str(quantity))
             await message.reply_text(
-                f"Добавлено: {parts[0].strip()} — {quantity} шт.\n\n"
-                + basket_text(database.get_basket(user_id))
+                f"Добавлено: {parts[0].strip()} — {quantity}\n\n"
+                + basket_text(database.get_basket(user_id)),
+                reply_markup=keyboard(),
+            )
+            return
+
+        if context.user_data.pop("awaiting_basket_quantity", False):
+            parts = text.rsplit("|", 1)
+            if len(parts) != 2 or not parts[0].strip():
+                context.user_data["awaiting_basket_quantity"] = True
+                await message.reply_text("Формат: название товара | новое количество.")
+                return
+            try:
+                quantity = parse_quantity(parts[1])
+            except (InvalidOperation, ValueError):
+                context.user_data["awaiting_basket_quantity"] = True
+                await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
+                return
+            product_key = normalize_product_key(parts[0])
+            if not database.update_basket_quantity(user_id, product_key, str(quantity)):
+                context.user_data["awaiting_basket_quantity"] = True
+                await message.reply_text("Такой позиции нет в корзине. Проверьте её название и повторите.")
+                return
+            await message.reply_text(
+                "Количество обновлено.\n\n" + basket_text(database.get_basket(user_id)),
+                reply_markup=keyboard(),
             )
             return
 
@@ -143,7 +201,10 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
         if context.user_data.pop("awaiting_basket_remove", False):
             product_key = normalize_product_key(text)
             if database.remove_basket_item(user_id, product_key):
-                await message.reply_text("Позиция удалена.\n\n" + basket_text(database.get_basket(user_id)))
+                await message.reply_text(
+                    "Позиция удалена.\n\n" + basket_text(database.get_basket(user_id)),
+                    reply_markup=keyboard(),
+                )
             else:
                 context.user_data["awaiting_basket_remove"] = True
                 await message.reply_text("Такой позиции нет. Проверьте название в разделе «Корзина».")
@@ -151,7 +212,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
 
         if text == "Очистить корзину":
             database.clear_basket(user_id)
-            await message.reply_text("Корзина очищена.")
+            await message.reply_text("Корзина очищена.", reply_markup=keyboard())
             return
 
         if text in {"Лучшие скидки", "Лучшие цены", "Найти товар", "Сравнить корзину", "Избранное", "Отслеживание цены"}:
@@ -192,7 +253,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             for product in products[:10]:
                 suffix = f" (вместо {product.old_price} ₽)" if product.old_price else ""
                 lines.append(f"{product.name}\n{product.provider}: {product.price} ₽{suffix}")
-            await message.reply_text("\n\n".join(lines))
+            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
 
         await message.reply_text("Выберите раздел с помощью кнопок меню или отправьте /help.")
