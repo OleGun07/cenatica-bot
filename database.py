@@ -1,5 +1,8 @@
 """SQLite storage. On Render Free the local filesystem is ephemeral."""
 import sqlite3
+from decimal import Decimal
+
+from providers.base import Product
 from contextlib import closing
 from pathlib import Path
 
@@ -55,6 +58,21 @@ class Database:
                         UNIQUE(telegram_id, product_key),
                         FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
                     );
+                    CREATE TABLE IF NOT EXISTS price_observations (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        provider TEXT NOT NULL,
+                        external_id TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        price TEXT NOT NULL,
+                        old_price TEXT,
+                        currency TEXT NOT NULL,
+                        availability TEXT NOT NULL,
+                        discount_kind TEXT NOT NULL,
+                        observed_at TEXT NOT NULL,
+                        UNIQUE(provider, external_id, address, observed_at)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_price_observations_lookup
+                    ON price_observations(provider, external_id, address, observed_at);
                     CREATE TABLE IF NOT EXISTS product_identity_map (
                         provider TEXT NOT NULL,
                         external_id TEXT NOT NULL,
@@ -121,6 +139,56 @@ class Database:
                 (provider, external_id),
             ).fetchone()
         return row["canonical_id"] if row else None
+
+    def record_price_observation(self, product: Product) -> bool:
+        """Store one verified offer snapshot; return False for an exact duplicate."""
+        if not product.address or not product.address.strip():
+            raise ValueError("address is required for a price observation")
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO price_observations
+                    (provider, external_id, address, price, old_price, currency,
+                     availability, discount_kind, observed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        product.provider, product.external_id, product.address.strip(),
+                        str(product.price),
+                        str(product.old_price) if product.old_price is not None else None,
+                        product.currency, product.availability.value,
+                        product.discount_kind.value, product.observed_at.isoformat(),
+                    ),
+                )
+        return cursor.rowcount > 0
+
+    def get_price_history(
+        self, provider: str, external_id: str, address: str, *, limit: int = 100
+    ) -> list[dict]:
+        """Return newest snapshots first for an exact offer and address."""
+        if limit < 1 or limit > 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT price, old_price, currency, availability, discount_kind,
+                       observed_at
+                FROM price_observations
+                WHERE provider = ? AND external_id = ? AND address = ?
+                ORDER BY observed_at DESC, id DESC
+                LIMIT ?
+                """,
+                (provider.strip(), external_id.strip(), address.strip(), limit),
+            ).fetchall()
+        return [
+            {
+                **dict(row),
+                "price": Decimal(row["price"]),
+                "old_price": Decimal(row["old_price"]) if row["old_price"] is not None else None,
+            }
+            for row in rows
+        ]
 
     def get_address(self, telegram_id: int):
         with closing(self.connect()) as connection:
