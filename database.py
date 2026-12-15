@@ -1,5 +1,6 @@
 """SQLite storage. On Render Free the local filesystem is ephemeral."""
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 
@@ -16,37 +17,38 @@ class Database:
         return connection
 
     def initialize(self) -> None:
-        with self.connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    telegram_id INTEGER PRIMARY KEY,
-                    address TEXT,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                );
-                CREATE TABLE IF NOT EXISTS favorites (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    telegram_id INTEGER NOT NULL,
-                    product_key TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(telegram_id, product_key),
-                    FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-                CREATE TABLE IF NOT EXISTS price_tracking (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    telegram_id INTEGER NOT NULL,
-                    product_query TEXT NOT NULL,
-                    target_price REAL,
-                    is_active INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-                """
-            )
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS users (
+                        telegram_id INTEGER PRIMARY KEY,
+                        address TEXT,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE IF NOT EXISTS favorites (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        telegram_id INTEGER NOT NULL,
+                        product_key TEXT NOT NULL,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(telegram_id, product_key),
+                        FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                    );
+                    CREATE TABLE IF NOT EXISTS price_tracking (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        telegram_id INTEGER NOT NULL,
+                        product_query TEXT NOT NULL,
+                        target_price REAL,
+                        is_active INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                    );
+                    """
+                )
 
     def get_address(self, telegram_id: int):
-        with self.connect() as connection:
+        with closing(self.connect()) as connection:
             row = connection.execute(
                 "SELECT address FROM users WHERE telegram_id = ?",
                 (telegram_id,),
@@ -54,14 +56,15 @@ class Database:
         return row["address"] if row else None
 
     def save_address(self, telegram_id: int, address: str) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO users (telegram_id, address)
-                VALUES (?, ?)
-                ON CONFLICT(telegram_id) DO UPDATE SET
-                    address = excluded.address,
-                    updated_at = CURRENT_TIMESTAMP
-                """,
-                (telegram_id, address),
-            )
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO users (telegram_id, address)
+                    VALUES (?, ?)
+                    ON CONFLICT(telegram_id) DO UPDATE SET
+                        address = excluded.address,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (telegram_id, address),
+                )
