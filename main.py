@@ -14,6 +14,7 @@ from database import Database
 from handlers import setup_handlers
 from shopoclick_service import ShopoclickService
 from price_alerts import deliver_pending_price_alerts
+from webapp_security import validate_telegram_init_data
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -32,7 +33,7 @@ async def run() -> None:
     telegram_app = Application.builder().token(settings.bot_token).build()
     setup_handlers(telegram_app, database, catalog, shopoclick, settings.base_url)
 
-    runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret))
+    runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret, database))
     app_initialized = False
     app_started = False
     runner_setup = False
@@ -110,7 +111,7 @@ async def _price_alert_delivery_loop(database: Database, bot, interval: int = 60
         await asyncio.sleep(interval)
 
 
-def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Application:
+def _build_web_app(telegram_app: Application, webhook_secret: str, database: Database) -> web.Application:
     web_app = web.Application()
     geocode_lock = asyncio.Lock()
     last_geocode_request = 0.0
@@ -184,9 +185,41 @@ def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Applic
         page = Path(__file__).with_name("address_map.html")
         return web.Response(text=page.read_text(encoding="utf-8"), content_type="text/html")
 
+    async def confirm_address(request: web.Request) -> web.Response:
+        try:
+            payload = await request.json()
+        except (ValueError, TypeError):
+            raise web.HTTPBadRequest(text="Некорректные данные") from None
+        init_data = str(payload.get("init_data", ""))
+        user = validate_telegram_init_data(init_data, telegram_app.bot.token)
+        if not user:
+            raise web.HTTPUnauthorized(text="Сессия Telegram не подтверждена")
+        try:
+            latitude = float(payload["latitude"])
+            longitude = float(payload["longitude"])
+            address = str(payload["address"]).strip()
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest(text="Не удалось прочитать адрес") from None
+        if (
+            not address or len(address) > 500
+            or not (-90 <= latitude <= 90)
+            or not (-180 <= longitude <= 180)
+        ):
+            raise web.HTTPBadRequest(text="Проверьте адрес и положение метки")
+        try:
+            database.save_address(int(user["id"]), address, latitude, longitude)
+            saved_address = database.get_address(int(user["id"]))
+        except Exception:
+            logger.exception("Could not save confirmed delivery address")
+            raise web.HTTPInternalServerError(text="Не удалось сохранить адрес") from None
+        if saved_address != address:
+            raise web.HTTPInternalServerError(text="Не удалось проверить сохранение адреса")
+        return web.json_response({"status": "saved", "address": saved_address})
+
     web_app.router.add_get("/health", health)
     web_app.router.add_get("/geocode/{kind:search|reverse}", geocode)
     web_app.router.add_get("/address", address_page)
+    web_app.router.add_post("/address/confirm", confirm_address)
     web_app.router.add_post(webhook_path, telegram_webhook)
     return web_app
 
