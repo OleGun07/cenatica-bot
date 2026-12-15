@@ -90,6 +90,19 @@ class Database:
                     connection.execute(
                         "ALTER TABLE favorites ADD COLUMN product_name TEXT NOT NULL DEFAULT ''"
                     )
+                tracking_columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(price_tracking)")
+                }
+                for column, definition in (
+                    ("provider", "TEXT"),
+                    ("external_id", "TEXT"),
+                    ("address", "TEXT"),
+                ):
+                    if column not in tracking_columns:
+                        connection.execute(
+                            f"ALTER TABLE price_tracking ADD COLUMN {column} {definition}"
+                        )
 
     def register_product_identity(
         self, provider: str, external_id: str, canonical_id: str
@@ -359,6 +372,47 @@ class Database:
                 "target_price": Decimal(str(row["target_price"])) if row["target_price"] is not None else None,
                 "is_active": bool(row["is_active"]),
             }
+            for row in rows
+        ]
+
+    def add_verified_price_tracking(
+        self, telegram_id: int, product_query: str, provider: str,
+        external_id: str, address: str, target_price: Decimal
+    ) -> int:
+        """Create a target rule bound to an exact provider SKU and delivery address."""
+        values = [product_query.strip(), provider.strip(), external_id.strip(), address.strip()]
+        if not all(values):
+            raise ValueError("product, provider, external_id and address are required")
+        if not target_price.is_finite() or target_price <= 0:
+            raise ValueError("target_price must be a positive finite amount")
+        self._ensure_user(telegram_id)
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO price_tracking
+                    (telegram_id, product_query, target_price, provider, external_id, address)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (telegram_id, values[0], str(target_price), values[1], values[2], values[3]),
+                )
+                return int(cursor.lastrowid)
+
+    def get_verified_price_tracking(self, telegram_id: int) -> list[dict]:
+        """Return active rules with an exact product and address binding."""
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, product_query, target_price, provider, external_id, address
+                FROM price_tracking
+                WHERE telegram_id = ? AND is_active = 1
+                  AND provider IS NOT NULL AND external_id IS NOT NULL AND address IS NOT NULL
+                ORDER BY id DESC
+                """,
+                (telegram_id,),
+            ).fetchall()
+        return [
+            {**dict(row), "target_price": Decimal(str(row["target_price"]))}
             for row in rows
         ]
 
