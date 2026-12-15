@@ -49,6 +49,17 @@ class PriceAlertDeliveryTests(unittest.TestCase):
         self.assertEqual(pending[0]["price"], Decimal("89.90"))
         self.assertEqual(pending[0]["target_price"], Decimal("90.00"))
 
+    def test_queue_rejects_price_above_exact_target(self):
+        # A target that rounds to the same binary float must still compare exactly.
+        self.database.deactivate_price_tracking(123, self.tracking_id)
+        tracking_id = self.database.add_verified_price_tracking(
+            123, "Молоко 1 л", "perekrestok", "sku-1",
+            "Москва, Тверская, 10с1", Decimal("89.899999999")
+        )
+        self.assertIsNone(
+            self.database.queue_price_alert(123, tracking_id, self.observation_id)
+        )
+
     def test_same_observation_is_not_queued_twice(self):
         first = self.database.queue_price_alert(123, self.tracking_id, self.observation_id)
         second = self.database.queue_price_alert(123, self.tracking_id, self.observation_id)
