@@ -1,5 +1,60 @@
-"""Catalog orchestration. No provider is connected in the initial scaffold."""
-from providers.base import CatalogProvider, Product
+"""Catalog orchestration and safe ranking of verified offers."""
+from decimal import Decimal
+
+from providers.base import Availability, CatalogProvider, DiscountKind, Product
+
+
+RESTRICTED_DISCOUNTS = {
+    DiscountKind.COUPON,
+    DiscountKind.LOYALTY,
+    DiscountKind.PERSONAL,
+    DiscountKind.NEW_CUSTOMER,
+}
+
+
+def savings_amount(product: Product) -> Decimal | None:
+    """Return savings only when a valid previous price is supplied."""
+    if product.old_price is None or product.old_price <= product.price:
+        return None
+    return product.old_price - product.price
+
+
+def is_comparable(
+    product: Product,
+    address: str,
+    *,
+    include_restricted: bool = False,
+) -> bool:
+    """Only rank confirmed in-stock offers valid for the requested address."""
+    if product.availability != Availability.IN_STOCK:
+        return False
+    if product.address and product.address.strip().casefold() != address.strip().casefold():
+        return False
+    if not include_restricted and product.discount_kind in RESTRICTED_DISCOUNTS:
+        return False
+    return True
+
+
+def best_prices(products: list[Product], address: str) -> list[Product]:
+    """Rank verified, address-matching offers by current price."""
+    eligible = [p for p in products if is_comparable(p, address)]
+    return sorted(eligible, key=lambda p: (p.price, p.name.casefold(), p.provider.casefold()))
+
+
+def best_discounts(products: list[Product], address: str) -> list[Product]:
+    """Rank public discounts by absolute savings, then percentage."""
+    eligible = [
+        p for p in products
+        if is_comparable(p, address) and savings_amount(p) is not None
+    ]
+    return sorted(
+        eligible,
+        key=lambda p: (
+            savings_amount(p) or Decimal("0"),
+            p.discount_percent or 0,
+        ),
+        reverse=True,
+    )
 
 
 class Catalog:
@@ -10,18 +65,19 @@ class Catalog:
     def is_connected(self) -> bool:
         return bool(self.providers)
 
-    async def search(self, query: str, address: str) -> list[Product]:
+    async def _collect(self, query: str, address: str) -> list[Product]:
         results: list[Product] = []
         for provider in self.providers:
             results.extend(await provider.search(query, address))
-        return sorted(results, key=lambda item: item.price)
+        return results
+
+    async def search(self, query: str, address: str) -> list[Product]:
+        """Search returns only offers confirmed in stock for this address."""
+        products = await self._collect(query, address)
+        return best_prices(products, address)
+
+    async def best_prices(self, address: str) -> list[Product]:
+        return best_prices(await self._collect("", address), address)
 
     async def best_discounts(self, address: str) -> list[Product]:
-        products: list[Product] = []
-        for provider in self.providers:
-            products.extend(await provider.search("", address))
-        return sorted(
-            (item for item in products if item.discount_percent is not None),
-            key=lambda item: item.discount_percent or 0,
-            reverse=True,
-        )
+        return best_discounts(await self._collect("", address), address)
