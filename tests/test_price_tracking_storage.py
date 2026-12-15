@@ -49,5 +49,18 @@ class PriceTrackingStorageTests(unittest.TestCase):
             self.database.add_price_tracking(123, " ", None)
 
 
+    def test_verified_offer_rules_preserve_decimal_target_precision(self):
+        target = Decimal("90.123456789")
+        self.database.add_verified_price_tracking(
+            123, "Молоко", "perekrestok", "sku-1",
+            "Москва, Строгинский бульвар, 1", target
+        )
+        rules = self.database.get_verified_price_tracking_for_offer(
+            "perekrestok", "sku-1", "Москва, Строгинский бульвар, 1"
+        )
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["target_price"], target)
+
+
 if __name__ == "__main__":
     unittest.main()
