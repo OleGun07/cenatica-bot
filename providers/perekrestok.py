@@ -136,14 +136,19 @@ def parse_catalog(
         items = payload
     if not isinstance(items, list):
         raise PerekrestokPayloadError(f"catalog items must be a list at {items_key!r}")
-    return [
-        parse_product(
-            item,
-            address=address,
-            observed_at=observed_at,
-            field_map=field_map,
-            price_unit=price_unit,
+    products: list[Product] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping):
+            raise PerekrestokPayloadError(
+                f"catalog item at index {index} must be an object"
+            )
+        products.append(
+            parse_product(
+                item,
+                address=address,
+                observed_at=observed_at,
+                field_map=field_map,
+                price_unit=price_unit,
+            )
         )
-        for item in items
-        if isinstance(item, Mapping)
-    ]
+    return products
