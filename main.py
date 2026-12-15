@@ -232,7 +232,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
         try:
             await telegram_app.bot.send_message(
                 chat_id=user_id,
-                text=f"✓ {confirmation}\\n\\n{saved_address}\\n\\nТеперь можно выбрать раздел в меню.",
+                text=f"✓ {confirmation}\n\n{saved_address}\n\nТеперь можно выбрать раздел в меню.",
                 reply_markup=keyboard(),
             )
         except Exception:
