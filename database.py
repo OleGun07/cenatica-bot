@@ -319,6 +319,62 @@ class Database:
                 )
         return cursor.rowcount > 0
 
+    def add_price_tracking(
+        self, telegram_id: int, product_query: str, target_price: Decimal | None
+    ) -> int:
+        """Create an active target-price rule and return its ID."""
+        product_query = product_query.strip()
+        if not product_query:
+            raise ValueError("product_query must not be empty")
+        if target_price is not None and (
+            not target_price.is_finite() or target_price <= 0
+        ):
+            raise ValueError("target_price must be a positive finite amount")
+        self._ensure_user(telegram_id)
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO price_tracking (telegram_id, product_query, target_price)
+                    VALUES (?, ?, ?)
+                    """,
+                    (telegram_id, product_query, str(target_price) if target_price is not None else None),
+                )
+                return int(cursor.lastrowid)
+
+    def get_price_tracking(self, telegram_id: int, *, active_only: bool = True) -> list[dict]:
+        """List a user's price rules, newest first."""
+        query = """
+            SELECT id, product_query, target_price, is_active, created_at
+            FROM price_tracking WHERE telegram_id = ?
+        """
+        if active_only:
+            query += " AND is_active = 1"
+        query += " ORDER BY id DESC"
+        with closing(self.connect()) as connection:
+            rows = connection.execute(query, (telegram_id,)).fetchall()
+        return [
+            {
+                **dict(row),
+                "target_price": Decimal(str(row["target_price"])) if row["target_price"] is not None else None,
+                "is_active": bool(row["is_active"]),
+            }
+            for row in rows
+        ]
+
+    def deactivate_price_tracking(self, telegram_id: int, tracking_id: int) -> bool:
+        """Deactivate only a rule owned by the given user."""
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE price_tracking SET is_active = 0
+                    WHERE id = ? AND telegram_id = ? AND is_active = 1
+                    """,
+                    (tracking_id, telegram_id),
+                )
+        return cursor.rowcount > 0
+
     def _ensure_user(self, telegram_id: int) -> None:
         with closing(self.connect()) as connection:
             with connection:
