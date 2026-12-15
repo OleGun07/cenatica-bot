@@ -37,14 +37,14 @@ class MainHttpTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_webhook_rejects_missing_secret(self):
         response = await self.client.post(
-            "/telegram/test-secret", json={"update_id": 1}
+            "/telegram", json={"update_id": 1}
         )
         self.assertEqual(response.status, 401)
         self.telegram_app.update_queue.put.assert_not_awaited()
 
     async def test_webhook_accepts_valid_secret_and_queues_update(self):
         response = await self.client.post(
-            "/telegram/test-secret",
+            "/telegram",
             json={"update_id": 1},
             headers={"X-Telegram-Bot-Api-Secret-Token": "test-secret"},
         )
