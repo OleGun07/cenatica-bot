@@ -44,6 +44,16 @@ class Database:
                         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
                     );
+                    CREATE TABLE IF NOT EXISTS basket_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        telegram_id INTEGER NOT NULL,
+                        product_key TEXT NOT NULL,
+                        quantity TEXT NOT NULL DEFAULT '1',
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(telegram_id, product_key),
+                        FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+                    );
                     """
                 )
 
@@ -67,4 +77,55 @@ class Database:
                         updated_at = CURRENT_TIMESTAMP
                     """,
                     (telegram_id, address),
+                )
+
+    def add_basket_item(self, telegram_id: int, product_key: str, quantity: str = "1") -> None:
+        self._ensure_user(telegram_id)
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO basket_items (telegram_id, product_key, quantity)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(telegram_id, product_key) DO UPDATE SET
+                        quantity = excluded.quantity,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (telegram_id, product_key, quantity),
+                )
+
+    def get_basket(self, telegram_id: int) -> list[dict]:
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT product_key, quantity FROM basket_items
+                WHERE telegram_id = ? ORDER BY id
+                """,
+                (telegram_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_basket_item(self, telegram_id: int, product_key: str) -> bool:
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    "DELETE FROM basket_items WHERE telegram_id = ? AND product_key = ?",
+                    (telegram_id, product_key),
+                )
+        return cursor.rowcount > 0
+
+    def clear_basket(self, telegram_id: int) -> None:
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    "DELETE FROM basket_items WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
+
+    def _ensure_user(self, telegram_id: int) -> None:
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    "INSERT OR IGNORE INTO users (telegram_id) VALUES (?)",
+                    (telegram_id,),
                 )
