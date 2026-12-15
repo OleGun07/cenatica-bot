@@ -11,6 +11,7 @@ from config import Settings
 from database import Database
 from handlers import setup_handlers
 from shopoclick_service import ShopoclickService
+from price_alerts import deliver_pending_price_alerts
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -34,6 +35,7 @@ async def run() -> None:
     app_started = False
     runner_setup = False
     webhook_set = False
+    alert_worker = None
 
     try:
         await telegram_app.initialize()
@@ -41,6 +43,10 @@ async def run() -> None:
 
         await telegram_app.start()
         app_started = True
+        alert_worker = asyncio.create_task(
+            _price_alert_delivery_loop(database, telegram_app.bot),
+            name="price-alert-delivery",
+        )
 
         await runner.setup()
         runner_setup = True
@@ -59,6 +65,14 @@ async def run() -> None:
     finally:
         # Cleanup each successfully initialized resource even if a later startup
         # step fails. One cleanup error must not prevent the remaining steps.
+        if alert_worker is not None:
+            alert_worker.cancel()
+            try:
+                await alert_worker
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("Price alert worker stopped with an error")
         if webhook_set:
             try:
                 await telegram_app.bot.delete_webhook()
@@ -79,6 +93,19 @@ async def run() -> None:
                 await telegram_app.shutdown()
             except Exception:
                 logger.exception("Failed to shut down Telegram application")
+
+
+async def _price_alert_delivery_loop(database: Database, bot, interval: int = 60) -> None:
+    """Retry pending Telegram notifications periodically without blocking updates."""
+    while True:
+        try:
+            for telegram_id in database.get_price_alert_user_ids():
+                await deliver_pending_price_alerts(database, bot, telegram_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Price alert delivery cycle failed")
+        await asyncio.sleep(interval)
 
 
 def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Application:
