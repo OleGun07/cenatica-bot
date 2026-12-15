@@ -70,6 +70,14 @@ class ShopoclickParserTests(unittest.TestCase):
         self.assertEqual(milk.price, Decimal("94.99"))
         self.assertEqual(milk.observed_on, date(2026, 11, 25))
 
+    def test_later_row_wins_when_observation_dates_tie(self):
+        data = sample_export()
+        data["prices"].append(dict(data["prices"][1], price=91.25))
+        export = parse_export(data)
+        milk = next(x for x in export.prices
+                    if x.product_id == "100" and x.store_id == "1")
+        self.assertEqual(milk.price, Decimal("91.25"))
+
     def test_search_sorts_by_price_and_filters_chain_and_category(self):
         export = parse_export(sample_export())
         result = search_city_prices(
@@ -94,6 +102,49 @@ class ShopoclickParserTests(unittest.TestCase):
         data["prices"][0]["price"] = -1
         with self.assertRaises(ShopoclickDataError):
             parse_export(data)
+
+    def test_invalid_category_id_is_rejected_cleanly(self):
+        data = sample_export()
+        data["products"][0]["category_id"] = "not-an-integer"
+        with self.assertRaises(ShopoclickDataError):
+            parse_export(data)
+
+    def test_non_text_brand_is_rejected_cleanly(self):
+        data = sample_export()
+        data["products"][0]["brand"] = 123
+        with self.assertRaises(ShopoclickDataError):
+            parse_export(data)
+
+    def test_optional_null_fields_are_supported(self):
+        data = sample_export()
+        data["products"][0].update(
+            brand=None, category_id=None, pack_value=None,
+            pack_unit=None, url=None,
+        )
+        item = parse_export(data).prices[0]
+        self.assertIsNone(item.brand)
+        self.assertIsNone(item.category_id)
+        self.assertIsNone(item.pack_value)
+        self.assertIsNone(item.product_url)
+
+    def test_invalid_product_url_is_rejected(self):
+        data = sample_export()
+        data["products"][0]["url"] = "javascript:alert(1)"
+        with self.assertRaises(ShopoclickDataError):
+            parse_export(data)
+
+    def test_invalid_attribution_url_is_rejected(self):
+        data = sample_export()
+        data["attribution_url"] = "relative/path"
+        with self.assertRaises(ShopoclickDataError):
+            parse_export(data)
+
+    def test_invalid_search_limit_is_rejected(self):
+        export = parse_export(sample_export())
+        with self.assertRaises(ValueError):
+            search_city_prices(export, limit=0)
+        with self.assertRaises(ValueError):
+            search_city_prices(export, limit=True)
 
     def test_duplicate_price_rows_use_latest_date(self):
         data = sample_export()
