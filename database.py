@@ -459,6 +459,20 @@ class Database:
                     return None
                 return int(cursor.lastrowid)
 
+    def get_price_alert_user_ids(self) -> list[int]:
+        """List users with pending price-alert deliveries."""
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT DISTINCT r.telegram_id
+                FROM price_alert_deliveries AS d
+                JOIN price_tracking AS r ON r.id = d.tracking_id
+                WHERE d.status = 'pending'
+                ORDER BY r.telegram_id
+                """
+            ).fetchall()
+        return [int(row["telegram_id"]) for row in rows]
+
     def get_pending_price_alerts(self, telegram_id: int) -> list[dict]:
         """Return pending deliveries belonging to one Telegram user."""
         with closing(self.connect()) as connection:
