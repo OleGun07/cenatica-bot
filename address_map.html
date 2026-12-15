@@ -139,9 +139,9 @@ query.addEventListener('input',()=>{
         suggestions.appendChild(option);
       });
     }catch(error){
-      if(error.name!=='AbortError')clearSuggestions();
+      if(error.name!=='AbortError'){clearSuggestions();setStatus('Подсказки временно недоступны. Используйте кнопку «Найти».');}
     }
-  },350);
+  },1000);
 });
 document.getElementById('search').addEventListener('submit',async e=>{
   e.preventDefault();clearTimeout(suggestionTimer);if(suggestionController)suggestionController.abort();clearSuggestions();
