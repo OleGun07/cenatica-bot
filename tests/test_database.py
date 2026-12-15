@@ -89,7 +89,8 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.database.get_favorites(456), [])
 
     def test_existing_favorites_schema_is_migrated(self):
-        legacy = Database(":memory:")
+        legacy_path = Path(self.temp_dir.name) / "legacy.db"
+        legacy = Database(str(legacy_path))
         with legacy.connect() as connection:
             connection.execute(
                 """
