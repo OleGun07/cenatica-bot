@@ -1,8 +1,11 @@
 """Catalog orchestration and safe ranking of verified offers."""
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from providers.base import Availability, CatalogProvider, DiscountKind, Product
 
+
+MAX_OFFER_AGE = timedelta(hours=24)
 
 RESTRICTED_DISCOUNTS = {
     DiscountKind.COUPON,
@@ -21,13 +24,33 @@ def savings_amount(product: Product) -> Decimal | None:
     return product.old_price - product.price
 
 
+def is_fresh(
+    product: Product,
+    *,
+    now: datetime | None = None,
+    max_age: timedelta = MAX_OFFER_AGE,
+) -> bool:
+    """Reject offers older than the freshness window or dated in the future."""
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None or current_time.utcoffset() is None:
+        raise ValueError("now must include a timezone")
+    if max_age < timedelta(0):
+        raise ValueError("max_age must not be negative")
+    age = current_time - product.observed_at
+    return timedelta(0) <= age <= max_age
+
+
 def is_comparable(
     product: Product,
     address: str,
     *,
     include_restricted: bool = False,
+    now: datetime | None = None,
+    max_age: timedelta = MAX_OFFER_AGE,
 ) -> bool:
-    """Only rank confirmed in-stock offers valid for the requested address."""
+    """Only rank fresh, confirmed in-stock offers valid for the requested address."""
+    if not is_fresh(product, now=now, max_age=max_age):
+        return False
     if product.availability != Availability.IN_STOCK:
         return False
     if product.address and product.address.strip().casefold() != address.strip().casefold():
