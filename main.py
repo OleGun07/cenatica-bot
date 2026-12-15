@@ -2,8 +2,12 @@
 import os
 import logging
 import asyncio
+import re
 import urllib.request
 import urllib.error
+
+from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -156,16 +160,11 @@ def check_lavka_site():
 
     request = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": "Mozilla/5.0"
-        },
+        headers={"User-Agent": "Mozilla/5.0"},
     )
 
     try:
-        with urllib.request.urlopen(
-            request,
-            timeout=20,
-        ) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             status = response.status
             html = response.read(500000).decode(
                 "utf-8",
@@ -195,6 +194,106 @@ def check_lavka_site():
         )
 
 
+class LavkaHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.title = ""
+        self.in_title = False
+        self.scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+
+        if tag == "title":
+            self.in_title = True
+
+        if tag == "script" and attrs.get("src"):
+            self.scripts.append(attrs["src"])
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+
+
+def inspect_lavka_site():
+    url = "https://lavka.yandex.ru/"
+
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            html = response.read(1000000).decode(
+                "utf-8",
+                errors="ignore",
+            )
+
+            final_url = response.geturl()
+            status = response.status
+
+        parser = LavkaHTMLParser()
+        parser.feed(html)
+
+        keywords = [
+            "catalog",
+            "product",
+            "search",
+            "api",
+            "graphql",
+            "price",
+            "offer",
+            "basket",
+        ]
+
+        lines = [
+            "Результат изучения страницы Яндекс Лавки",
+            f"HTTP-статус: {status}",
+            f"Размер HTML: {len(html)} символов",
+            f"Адрес страницы: {final_url}",
+            f"Заголовок: {parser.title.strip() or 'Не найден'}",
+            "",
+            "Упоминания ключевых слов:",
+        ]
+
+        lower_html = html.lower()
+
+        for word in keywords:
+            count = lower_html.count(word)
+            lines.append(f"{word}: {count}")
+
+        lines.append("")
+        lines.append(
+            f"Найдено JavaScript-файлов: {len(parser.scripts)}"
+        )
+
+        lines.append("Список первых JavaScript-файлов:")
+
+        for script in parser.scripts[:12]:
+            lines.append(urljoin(final_url, script))
+
+        if not parser.scripts:
+            lines.append("Подключённые файлы не найдены.")
+
+        return "\n".join(lines)
+
+    except urllib.error.HTTPError as error:
+        return f"Ошибка HTTP при изучении страницы: {error.code}"
+
+    except Exception as error:
+        logging.warning("Ошибка изучения Лавки: %s", error)
+
+        return (
+            "Не удалось изучить страницу.\n"
+            f"Тип ошибки: {type(error).__name__}"
+        )
+
+
 async def check_lavka(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -206,6 +305,21 @@ async def check_lavka(
     result = await asyncio.to_thread(check_lavka_site)
 
     await update.message.reply_text(result)
+
+
+async def inspect_lavka(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await update.message.reply_text(
+        "Изучаю HTML-страницу Яндекс Лавки..."
+    )
+
+    result = await asyncio.to_thread(inspect_lavka_site)
+
+    # Telegram ограничивает длину одного сообщения.
+    for start in range(0, len(result), 3500):
+        await update.message.reply_text(result[start:start + 3500])
 
 
 def main():
@@ -222,6 +336,7 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("checklavka", check_lavka))
+    app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
 
     app.add_handler(
         MessageHandler(
