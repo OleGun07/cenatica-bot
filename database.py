@@ -214,16 +214,20 @@ class Database:
             with connection:
                 cursor = connection.execute(
                     """
-                    INSERT INTO favorites (telegram_id, product_key, product_name)
+                    INSERT OR IGNORE INTO favorites
+                    (telegram_id, product_key, product_name)
                     VALUES (?, ?, ?)
-                    ON CONFLICT(telegram_id, product_key) DO UPDATE SET
-                        product_name = CASE
-                            WHEN excluded.product_name != '' THEN excluded.product_name
-                            ELSE favorites.product_name
-                        END
                     """,
                     (telegram_id, product_key, product_name),
                 )
+                if cursor.rowcount == 0 and product_name:
+                    connection.execute(
+                        """
+                        UPDATE favorites SET product_name = ?
+                        WHERE telegram_id = ? AND product_key = ?
+                        """,
+                        (product_name, telegram_id, product_key),
+                    )
         return cursor.rowcount > 0
 
     def get_favorites(self, telegram_id: int) -> list[dict]:
