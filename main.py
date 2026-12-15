@@ -134,9 +134,9 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
             or parts.get("residential") or parts.get("street")
         )
         house = parts.get("house_number")
-        if not (locality and street and house):
+        if not (locality and street):
             return ""
-        return f"{locality}, {street}, {house}"
+        return f"{locality}, {street}, {house}" if house else f"{locality}, {street}"
 
     async def suggest_address(request: web.Request) -> web.Response:
         nonlocal last_geocode_request
@@ -175,6 +175,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
                 raise web.HTTPBadGateway(text="Address suggestion provider is unavailable") from None
 
         suggestions = []
+        seen = set()
         for item in payload:
             try:
                 latitude = float(item["lat"])
@@ -182,12 +183,15 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
                 display_name = format_delivery_address(item)
             except (KeyError, TypeError, ValueError):
                 continue
-            if display_name:
+            if display_name and display_name.casefold() not in seen:
+                seen.add(display_name.casefold())
                 suggestions.append({
                     "display_name": display_name,
                     "lat": latitude,
                     "lon": longitude,
                 })
+            if len(suggestions) >= 5:
+                break
         return web.json_response(suggestions)
 
     async def geocode(request: web.Request) -> web.Response:
@@ -237,18 +241,27 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 raise web.HTTPBadGateway(text="Address search provider is unavailable") from None
         if kind == "search":
+            import re
+            requested_house = re.search(r"(?:^|\\s)(\\d+[А-Яа-яA-Za-z]?(?:/\\d+[А-Яа-яA-Za-z]?)?)\\s*$", query)
+            requested_house = requested_house.group(1).casefold() if requested_house else None
             results = []
             seen = set()
             for item in data:
                 try:
                     address = format_delivery_address(item)
+                    parts = item.get("address") or {}
+                    house = str(parts.get("house_number") or "").casefold()
                     latitude = float(item["lat"])
                     longitude = float(item["lon"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if address and address not in seen:
-                    seen.add(address)
+                if requested_house and house != requested_house:
+                    continue
+                if address and address.casefold() not in seen:
+                    seen.add(address.casefold())
                     results.append({"display_name": address, "lat": latitude, "lon": longitude})
+                if len(results) >= 5:
+                    break
             return web.json_response(results)
         if isinstance(data, dict):
             address = format_delivery_address(data)
