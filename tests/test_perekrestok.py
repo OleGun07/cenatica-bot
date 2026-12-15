@@ -115,6 +115,25 @@ class PerekrestokParserTests(unittest.TestCase):
                 observed_at=datetime(2026, 12, 16),
             )
 
+    def test_catalog_rejects_malformed_item_instead_of_silently_skipping(self):
+        with self.assertRaisesRegex(PerekrestokPayloadError, "index 1"):
+            parse_catalog(
+                {"products": [
+                    {"id": "1", "name": "Хлеб", "price": 55},
+                    "unexpected-value",
+                ]},
+                address="Москва",
+                items_key="products",
+            )
+
+    def test_catalog_rejects_non_list_items(self):
+        with self.assertRaises(PerekrestokPayloadError):
+            parse_catalog(
+                {"products": {"id": "1"}},
+                address="Москва",
+                items_key="products",
+            )
+
     def test_parse_catalog_from_response_object(self):
         products = parse_catalog(
             {"products": [
