@@ -8,6 +8,7 @@ from telegram.ext import ContextTypes
 
 from catalog import Catalog
 from database import Database
+from basket_service import compare_saved_basket
 
 logger = logging.getLogger(__name__)
 
