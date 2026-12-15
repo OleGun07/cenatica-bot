@@ -406,6 +406,11 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
 
     async def unfavorite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         favorites = database.get_favorites(update.effective_user.id)
+        if not favorites:
+            await update.effective_message.reply_text(
+                "Избранное пока пусто.", reply_markup=keyboard()
+            )
+            return
         if not context.args or not context.args[0].isdigit():
             await update.effective_message.reply_text(
                 "Укажите номер позиции. Например: /unfavorite 2"
