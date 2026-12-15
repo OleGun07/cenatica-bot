@@ -192,6 +192,37 @@ class Database:
                     (telegram_id,),
                 )
 
+    def add_favorite(self, telegram_id: int, product_key: str) -> bool:
+        """Save a product key once; return False when it was already saved."""
+        product_key = product_key.strip()
+        if not product_key:
+            raise ValueError("product_key must not be empty")
+        self._ensure_user(telegram_id)
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    "INSERT OR IGNORE INTO favorites (telegram_id, product_key) VALUES (?, ?)",
+                    (telegram_id, product_key),
+                )
+        return cursor.rowcount > 0
+
+    def get_favorites(self, telegram_id: int) -> list[str]:
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                "SELECT product_key FROM favorites WHERE telegram_id = ? ORDER BY id",
+                (telegram_id,),
+            ).fetchall()
+        return [row["product_key"] for row in rows]
+
+    def remove_favorite(self, telegram_id: int, product_key: str) -> bool:
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    "DELETE FROM favorites WHERE telegram_id = ? AND product_key = ?",
+                    (telegram_id, product_key),
+                )
+        return cursor.rowcount > 0
+
     def _ensure_user(self, telegram_id: int) -> None:
         with closing(self.connect()) as connection:
             with connection:
