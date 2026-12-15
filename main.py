@@ -2,6 +2,8 @@
 import asyncio
 import logging
 
+import aiohttp
+
 from aiohttp import web
 from telegram import Update
 from telegram.ext import Application
@@ -110,10 +112,60 @@ async def _price_alert_delivery_loop(database: Database, bot, interval: int = 60
 
 def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Application:
     web_app = web.Application()
+    geocode_lock = asyncio.Lock()
+    last_geocode_request = 0.0
     webhook_path = f"/telegram/{webhook_secret}"
 
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "service": "cenatica-bot"})
+
+    async def geocode(request: web.Request) -> web.Response:
+        nonlocal last_geocode_request
+        kind = request.match_info["kind"]
+        params = request.query
+        if kind == "search":
+            query = params.get("q", "").strip()
+            if len(query) < 5 or len(query) > 200:
+                raise web.HTTPBadRequest(text="Invalid search query")
+            upstream_url = "https://nominatim.openstreetmap.org/search"
+            upstream_params = {"format": "jsonv2", "addressdetails": "1", "limit": "6", "q": query}
+        elif kind == "reverse":
+            try:
+                latitude = float(params["lat"])
+                longitude = float(params["lon"])
+            except (KeyError, ValueError):
+                raise web.HTTPBadRequest(text="Invalid coordinates") from None
+            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                raise web.HTTPBadRequest(text="Invalid coordinates")
+            upstream_url = "https://nominatim.openstreetmap.org/reverse"
+            upstream_params = {
+                "format": "jsonv2", "addressdetails": "1",
+                "lat": str(latitude), "lon": str(longitude),
+            }
+        else:
+            raise web.HTTPNotFound()
+        async with geocode_lock:
+            delay = 1.1 - (asyncio.get_running_loop().time() - last_geocode_request)
+            if delay > 0:
+                await asyncio.sleep(delay)
+            last_geocode_request = asyncio.get_running_loop().time()
+            timeout = aiohttp.ClientTimeout(total=12)
+            try:
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.get(
+                        upstream_url,
+                        params=upstream_params,
+                        headers={
+                            "User-Agent": "CenaticaBot/1.0 (https://github.com/OleGun07/cenatica-bot)",
+                            "Accept-Language": "ru",
+                        },
+                    ) as response:
+                        if response.status != 200:
+                            raise web.HTTPBadGateway(text="Address search provider is unavailable")
+                        data = await response.json()
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                raise web.HTTPBadGateway(text="Address search provider is unavailable") from None
+        return web.json_response(data)
 
     async def telegram_webhook(request: web.Request) -> web.Response:
         if request.headers.get("X-Telegram-Bot-Api-Secret-Token") != webhook_secret:
@@ -133,6 +185,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str) -> web.Applic
         return web.Response(text=page.read_text(encoding="utf-8"), content_type="text/html")
 
     web_app.router.add_get("/health", health)
+    web_app.router.add_get("/geocode/{kind:search|reverse}", geocode)
     web_app.router.add_get("/address", address_page)
     web_app.router.add_post(webhook_path, telegram_webhook)
     return web_app
