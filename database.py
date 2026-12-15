@@ -31,6 +31,7 @@ class Database:
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         telegram_id INTEGER NOT NULL,
                         product_key TEXT NOT NULL,
+                        product_name TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         UNIQUE(telegram_id, product_key),
                         FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
@@ -63,6 +64,14 @@ class Database:
                     );
                     """
                 )
+                favorite_columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(favorites)")
+                }
+                if "product_name" not in favorite_columns:
+                    connection.execute(
+                        "ALTER TABLE favorites ADD COLUMN product_name TEXT NOT NULL DEFAULT ''"
+                    )
 
     def register_product_identity(
         self, provider: str, external_id: str, canonical_id: str
@@ -192,27 +201,41 @@ class Database:
                     (telegram_id,),
                 )
 
-    def add_favorite(self, telegram_id: int, product_key: str) -> bool:
-        """Save a product key once; return False when it was already saved."""
+    def add_favorite(
+        self, telegram_id: int, product_key: str, product_name: str = ""
+    ) -> bool:
+        """Save a product once and retain its display name."""
         product_key = product_key.strip()
+        product_name = product_name.strip()
         if not product_key:
             raise ValueError("product_key must not be empty")
         self._ensure_user(telegram_id)
         with closing(self.connect()) as connection:
             with connection:
                 cursor = connection.execute(
-                    "INSERT OR IGNORE INTO favorites (telegram_id, product_key) VALUES (?, ?)",
-                    (telegram_id, product_key),
+                    """
+                    INSERT INTO favorites (telegram_id, product_key, product_name)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(telegram_id, product_key) DO UPDATE SET
+                        product_name = CASE
+                            WHEN excluded.product_name != '' THEN excluded.product_name
+                            ELSE favorites.product_name
+                        END
+                    """,
+                    (telegram_id, product_key, product_name),
                 )
         return cursor.rowcount > 0
 
-    def get_favorites(self, telegram_id: int) -> list[str]:
+    def get_favorites(self, telegram_id: int) -> list[dict]:
         with closing(self.connect()) as connection:
             rows = connection.execute(
-                "SELECT product_key FROM favorites WHERE telegram_id = ? ORDER BY id",
+                """
+                SELECT product_key, product_name FROM favorites
+                WHERE telegram_id = ? ORDER BY id
+                """,
                 (telegram_id,),
             ).fetchall()
-        return [row["product_key"] for row in rows]
+        return [dict(row) for row in rows]
 
     def remove_favorite(self, telegram_id: int, product_key: str) -> bool:
         with closing(self.connect()) as connection:
