@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime
 from decimal import Decimal
 
+from catalog import best_discounts, best_prices, savings_amount
 from providers.base import Availability, DiscountKind, Product
 
 
@@ -24,13 +25,10 @@ class ProductTests(unittest.TestCase):
         self.assertIsNone(self.make_product(old_price=None).discount_percent)
 
     def test_no_discount_when_old_price_is_not_higher(self):
-        self.assertIsNone(
-            self.make_product(old_price=Decimal("80.00")).discount_percent
-        )
+        self.assertIsNone(self.make_product(old_price=Decimal("80.00")).discount_percent)
 
     def test_zero_price_is_allowed_but_old_price_must_be_positive(self):
-        product = self.make_product(price=Decimal("0.00"))
-        self.assertEqual(product.discount_percent, 100)
+        self.assertEqual(self.make_product(price=Decimal("0.00")).discount_percent, 100)
         with self.assertRaises(ValueError):
             self.make_product(old_price=Decimal("0"))
 
@@ -64,6 +62,45 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(product.availability, Availability.IN_STOCK)
         self.assertEqual(product.discount_kind, DiscountKind.PERSONAL)
         self.assertEqual(product.address, "Москва, Тверская, 10с1")
+
+    def test_savings_amount(self):
+        self.assertEqual(savings_amount(self.make_product()), Decimal("20.00"))
+        self.assertIsNone(savings_amount(self.make_product(old_price=None)))
+
+    def test_best_prices_excludes_unknown_and_out_of_stock(self):
+        available = self.make_product(
+            external_id="a", price=Decimal("90"), availability=Availability.IN_STOCK
+        )
+        unknown = self.make_product(
+            external_id="b", price=Decimal("1"), availability=Availability.UNKNOWN
+        )
+        out = self.make_product(
+            external_id="c", price=Decimal("2"), availability=Availability.OUT_OF_STOCK
+        )
+        self.assertEqual(best_prices([unknown, out, available], "Москва"), [available])
+
+    def test_best_prices_excludes_other_address(self):
+        right = self.make_product(
+            address="Москва, Тверская, 10с1", availability=Availability.IN_STOCK
+        )
+        wrong = self.make_product(
+            external_id="other", address="Москва, Арбат, 1",
+            availability=Availability.IN_STOCK
+        )
+        self.assertEqual(
+            best_prices([wrong, right], "Москва, Тверская, 10с1"), [right]
+        )
+
+    def test_public_best_discounts_excludes_restricted_offers(self):
+        public = self.make_product(
+            external_id="public", availability=Availability.IN_STOCK,
+            discount_kind=DiscountKind.SALE, old_price=Decimal("120")
+        )
+        personal = self.make_product(
+            external_id="personal", availability=Availability.IN_STOCK,
+            discount_kind=DiscountKind.PERSONAL, old_price=Decimal("200")
+        )
+        self.assertEqual(best_discounts([personal, public], "Москва"), [public])
 
 
 if __name__ == "__main__":
