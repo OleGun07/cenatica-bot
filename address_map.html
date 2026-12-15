@@ -55,7 +55,7 @@ const suggestions=document.getElementById('suggestions');
 const query=document.getElementById('query'),confirmButton=document.getElementById('confirm');
 const mapBox=document.getElementById('map'),mapCard=document.getElementById('mapCard');
 let selected=null,selectedAddress='',marker=null,map=null,leafletPromise=null,lastRequestAt=0;
-let suggestionTimer=null,suggestionController=null;
+let suggestionTimer=null,suggestionController=null,reverseLookupVersion=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let logoTaps=0,logoTapTimer=null;
 document.getElementById('brandMark').addEventListener('click',()=>{logoTaps++;clearTimeout(logoTapTimer);logoTapTimer=setTimeout(()=>logoTaps=0,1400);if(logoTaps>=5){logoTaps=0;const toast=document.getElementById('easterToast');toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2300);tg?.HapticFeedback?.impactOccurred('light');}});
@@ -76,11 +76,11 @@ function loadLeaflet(){
 }
 async function showMap(lat,lon){
   await loadLeaflet();mapCard.style.display='block';
-  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);map.attributionControl.setPrefix(false);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>choosePoint(e.latlng.lat,e.latlng.lng));}
+  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);map.attributionControl.setPrefix(false);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>resolveManualPoint(e.latlng.lat,e.latlng.lng));}
   else map.setView([lat,lon],17);
   setTimeout(()=>map.invalidateSize(),120);
   if(!marker)marker=L.marker([lat,lon],{draggable:true}).addTo(map);marker.setLatLng([lat,lon]);
-  marker.off('dragend').on('dragend',e=>{const p=e.target.getLatLng();choosePoint(p.lat,p.lng);selectedAddress='';setStatus('Метка перемещена. Проверьте положение и подтвердите адрес.');});
+  marker.off('dragend').on('dragend',e=>{const p=e.target.getLatLng();resolveManualPoint(p.lat,p.lng);});
 }
 function choosePoint(lat,lon,address=''){
   selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';if(marker)marker.setLatLng([selected.lat,selected.lon]);
@@ -166,7 +166,7 @@ document.getElementById('locate').addEventListener('click',async()=>{
   if(!navigator.geolocation){setStatus('Геолокация недоступна. Найдите адрес через поиск.');return;}
   setStatus('Определяем местоположение…');
   navigator.geolocation.getCurrentPosition(async p=>{
-    try{await showMap(p.coords.latitude,p.coords.longitude);choosePoint(p.coords.latitude,p.coords.longitude);selectedAddress='';setStatus('Местоположение определено. Проверьте адрес и подтвердите точку.');}
+    try{await showMap(p.coords.latitude,p.coords.longitude);await resolveManualPoint(p.coords.latitude,p.coords.longitude);}
     catch(error){setStatus(error.message);}
   },()=>setStatus('Не удалось получить местоположение. Найдите адрес вручную.'),{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
 });
