@@ -8,6 +8,8 @@ from telegram.ext import (
     CommandHandler,
     CallbackQueryHandler,
     ContextTypes,
+    MessageHandler,
+    filters,
 )
 
 logging.basicConfig(
@@ -59,25 +61,70 @@ def format_deal(deal):
     )
 
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def show_menu(message, context):
+    address = context.user_data.get("address", "Не указан")
+
     keyboard = [
         [
             InlineKeyboardButton(
                 "🔥 Лучшие скидки",
                 callback_data="deals",
             )
-        ]
+        ],
+        [
+            InlineKeyboardButton(
+                "📍 Изменить адрес",
+                callback_data="change_address",
+            )
+        ],
     ]
+
+    await message.reply_text(
+        f"Адрес доставки: {address}\n\n"
+        "Выбери нужный раздел:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    context.user_data["awaiting_address"] = True
 
     await update.message.reply_text(
         "Привет! Я Ценатика 🛒\n\n"
         "Помогаю находить скидки и сравнивать цены.\n\n"
-        "Выбери нужный раздел:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        "Для начала укажи адрес доставки.\n"
+        "Напиши город, улицу и номер дома.\n\n"
+        "Например: Москва, Тверская улица, дом 10"
     )
+
+
+async def receive_address(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    if not context.user_data.get("awaiting_address"):
+        return
+
+    address = update.message.text.strip()
+
+    if len(address) < 8:
+        await update.message.reply_text(
+            "Адрес выглядит слишком коротким. "
+            "Укажи город, улицу и номер дома."
+        )
+        return
+
+    context.user_data["address"] = address
+    context.user_data["awaiting_address"] = False
+
+    await update.message.reply_text(
+        "Адрес сохранён."
+    )
+
+    await show_menu(update.message, context)
 
 
 async def show_deals(
@@ -89,6 +136,22 @@ async def show_deals(
 
     for deal in DEALS:
         await query.message.reply_text(format_deal(deal))
+
+
+async def handle_buttons(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "change_address":
+        context.user_data["awaiting_address"] = True
+
+        await query.message.reply_text(
+            "Укажи новый адрес доставки:\n"
+            "Город, улица и номер дома."
+        )
 
 
 def main():
@@ -104,8 +167,23 @@ def main():
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
+
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            receive_address,
+        )
+    )
+
     app.add_handler(
         CallbackQueryHandler(show_deals, pattern="^deals$")
+    )
+
+    app.add_handler(
+        CallbackQueryHandler(
+            handle_buttons,
+            pattern="^change_address$",
+        )
     )
 
     app.run_webhook(
