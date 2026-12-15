@@ -30,7 +30,7 @@ class PerekrestokParserTests(unittest.TestCase):
         self.assertEqual(product.price, Decimal("89.99"))
         self.assertEqual(product.old_price, Decimal("109.99"))
         self.assertEqual(product.availability, Availability.IN_STOCK)
-        self.assertEqual(product.discount_kind, DiscountKind.SALE)
+        self.assertEqual(product.discount_kind, DiscountKind.NONE)
         self.assertEqual(product.address, "Москва, Тверская, 10с1")
 
     def test_parse_kopecks_only_when_explicitly_configured(self):
@@ -71,6 +71,20 @@ class PerekrestokParserTests(unittest.TestCase):
             address="Москва",
         )
         self.assertEqual(product.discount_kind, DiscountKind.PERSONAL)
+
+    def test_old_price_without_discount_classification_is_not_assumed_to_be_sale(self):
+        product = parse_product(
+            {"id": "1", "name": "Сыр", "price": 100, "old_price": 120},
+            address="Москва",
+        )
+        self.assertEqual(product.discount_kind, DiscountKind.NONE)
+
+    def test_empty_address_is_rejected(self):
+        with self.assertRaises(PerekrestokPayloadError):
+            parse_product(
+                {"id": "1", "name": "Товар", "price": 10},
+                address=" ",
+            )
 
     def test_unknown_discount_kind_is_not_assumed_to_be_public_sale(self):
         product = parse_product(
