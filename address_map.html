@@ -63,7 +63,7 @@ document.getElementById('search').addEventListener('submit',async e=>{
   if(value.length<5){status.textContent='Укажите город, улицу и номер дома.';return;}
   const button=document.getElementById('searchButton');button.disabled=true;results.replaceChildren();status.textContent='Ищем адрес…';
   try{
-    const url='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q='+encodeURIComponent(value);
+    const url='/geocode/search?q='+encodeURIComponent(value);
     const found=await nominatim(url);
     if(!found.length){status.textContent='Адрес не найден. Проверьте написание или уточните город и улицу.';return;}
     found.forEach(item=>{
@@ -87,7 +87,7 @@ confirmButton.addEventListener('click',async()=>{
   try{
     let address=selectedAddress;
     if(!address){
-      const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat='+encodeURIComponent(selected.lat)+'&lon='+encodeURIComponent(selected.lon);
+      const url='/geocode/reverse?lat='+encodeURIComponent(selected.lat)+'&lon='+encodeURIComponent(selected.lon);
       const result=await nominatim(url);
       if(!result||!result.display_name) throw new Error('Не удалось определить адрес по этой точке. Выберите результат поиска.');
       address=result.display_name;
