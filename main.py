@@ -20,7 +20,7 @@ from telegram.ext import (
 )
 
 # --------------------------------------------------
-# НАСТРОЙКИ
+# SETTINGS
 # --------------------------------------------------
 
 logging.basicConfig(
@@ -34,11 +34,18 @@ RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
 PORT = int(os.getenv("PORT", "10000"))
 
 SAMOKAT_MCP_URL = "https://ai.samokat.ru/mcp"
-SAMOKAT_AUTH_URL = "https://auth.samokat.ru"
+
+OAUTH_METADATA_URL = (
+    "https://auth.samokat.ru/.well-known/oauth-authorization-server"
+)
+
+RESOURCE_METADATA_URL = (
+    "https://ai.samokat.ru/.well-known/oauth-protected-resource/mcp"
+)
 
 
 # --------------------------------------------------
-# ДЕМО-ДАННЫЕ
+# DEMO DATA
 # --------------------------------------------------
 
 DEALS = [
@@ -64,7 +71,7 @@ DEALS = [
 
 
 # --------------------------------------------------
-# ТОВАРЫ И МЕНЮ
+# MENU AND PRODUCTS
 # --------------------------------------------------
 
 def format_deal(deal):
@@ -170,7 +177,7 @@ async def handle_buttons(
 
 
 # --------------------------------------------------
-# HTML-ПАРСЕР
+# HTML PARSER
 # --------------------------------------------------
 
 class SiteHTMLParser(HTMLParser):
@@ -200,7 +207,7 @@ class SiteHTMLParser(HTMLParser):
 
 
 # --------------------------------------------------
-# ИЗУЧЕНИЕ САЙТОВ
+# WEBSITE INSPECTION
 # --------------------------------------------------
 
 def inspect_site(url, site_name):
@@ -269,7 +276,7 @@ def inspect_site(url, site_name):
 
 
 # --------------------------------------------------
-# ЯНДЕКС ЛАВКА
+# YANDEX LAVKA
 # --------------------------------------------------
 
 async def check_lavka(
@@ -304,7 +311,7 @@ async def inspect_lavka(
 
 
 # --------------------------------------------------
-# САМОКАТ
+# SAMOKAT WEBSITE
 # --------------------------------------------------
 
 async def check_samokat(
@@ -324,7 +331,7 @@ async def check_samokat(
 
 
 # --------------------------------------------------
-# ПРОВЕРКА MCP
+# SAMOKAT MCP TEST
 # --------------------------------------------------
 
 def check_samokat_mcp():
@@ -397,111 +404,110 @@ async def checksamokatmcp(
 
 
 # --------------------------------------------------
-# НОВАЯ ПРОВЕРКА OAUTH-МЕТАДАННЫХ
+# OAUTH METADATA INSPECTION
 # --------------------------------------------------
 
-def check_samokat_oauth():
-    urls = [
-        (
-            "OAuth Authorization Server Metadata",
-            "https://auth.samokat.ru/.well-known/oauth-authorization-server",
-        ),
-        (
-            "OpenID Connect Discovery",
-            "https://auth.samokat.ru/.well-known/openid-configuration",
-        ),
-    ]
+def fetch_json_metadata(name, url):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Cenatica/1.0",
+            "Accept": "application/json",
+        },
+    )
 
-    results = []
-
-    for name, url in urls:
-        request = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "Cenatica/1.0",
-                "Accept": "application/json",
-            },
-        )
-
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                body = response.read(20000).decode(
-                    "utf-8",
-                    errors="replace",
-                )
-
-                try:
-                    data = json.loads(body)
-
-                    important_fields = [
-                        "issuer",
-                        "authorization_endpoint",
-                        "token_endpoint",
-                        "registration_endpoint",
-                        "scopes_supported",
-                        "response_types_supported",
-                        "grant_types_supported",
-                        "code_challenge_methods_supported",
-                        "token_endpoint_auth_methods_supported",
-                    ]
-
-                    lines = [
-                        f"{key}: {json.dumps(data[key], ensure_ascii=False)}"
-                        for key in important_fields
-                        if key in data
-                    ]
-
-                    details = "\n".join(lines)
-
-                    if not details:
-                        details = body[:4000]
-
-                except json.JSONDecodeError:
-                    details = body[:4000]
-
-                results.append(
-                    f"{name}\n"
-                    f"HTTP: {response.status}\n"
-                    f"{details}\n"
-                )
-
-        except urllib.error.HTTPError as error:
-            body = error.read(3000).decode(
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            body = response.read(30000).decode(
                 "utf-8",
                 errors="replace",
             )
 
-            results.append(
-                f"{name}\n"
-                f"HTTP: {error.code}\n"
-                f"{body[:1000]}\n"
-            )
+            result = [
+                f"--- {name} ---",
+                f"HTTP: {response.status}",
+                f"URL: {response.geturl()}",
+            ]
 
-        except Exception as error:
-            results.append(
-                f"{name}\n"
-                f"Ошибка: {type(error).__name__}\n"
-            )
+            try:
+                data = json.loads(body)
 
-    return "\n".join(results)
+                result.append(
+                    json.dumps(
+                        data,
+                        ensure_ascii=False,
+                        indent=2,
+                    )[:10000]
+                )
+
+            except json.JSONDecodeError:
+                result.append(body[:5000])
+
+            return "\n".join(result)
+
+    except urllib.error.HTTPError as error:
+        body = error.read(3000).decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        return (
+            f"--- {name} ---\n"
+            f"HTTP: {error.code}\n"
+            f"Ответ: {body[:1500]}"
+        )
+
+    except Exception as error:
+        logging.warning(
+            "Ошибка получения метаданных %s: %s",
+            name,
+            error,
+        )
+
+        return (
+            f"--- {name} ---\n"
+            f"Ошибка: {type(error).__name__}"
+        )
 
 
-async def checksamokatoauth(
+def inspect_samokat_registration():
+    oauth_result = fetch_json_metadata(
+        "OAuth Authorization Server Metadata",
+        OAUTH_METADATA_URL,
+    )
+
+    resource_result = fetch_json_metadata(
+        "Protected Resource Metadata",
+        RESOURCE_METADATA_URL,
+    )
+
+    return (
+        oauth_result
+        + "\n\n"
+        + resource_result
+    )
+
+
+async def checksamokatregistration(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
     await update.message.reply_text(
-        "Изучаю официальные настройки авторизации Самоката..."
+        "Получаю полные метаданные регистрации Самоката..."
     )
 
-    result = await asyncio.to_thread(check_samokat_oauth)
+    result = await asyncio.to_thread(
+        inspect_samokat_registration
+    )
 
     for index in range(0, len(result), 3500):
-        await update.message.reply_text(result[index:index + 3500])
+        await update.message.reply_text(
+            result[index:index + 3500]
+        )
 
 
 # --------------------------------------------------
-# ЗАПУСК БОТА
+# START APPLICATION
 # --------------------------------------------------
 
 def main():
@@ -522,7 +528,12 @@ def main():
     app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
     app.add_handler(CommandHandler("checksamokat", check_samokat))
     app.add_handler(CommandHandler("checksamokatmcp", checksamokatmcp))
-    app.add_handler(CommandHandler("checksamokatoauth", checksamokatoauth))
+    app.add_handler(
+        CommandHandler(
+            "checksamokatregistration",
+            checksamokatregistration,
+        )
+    )
 
     app.add_handler(
         MessageHandler(
