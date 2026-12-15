@@ -23,6 +23,12 @@ class PriceTrackingStorageTests(unittest.TestCase):
         self.assertEqual(rules[0]["target_price"], Decimal("90.5"))
         self.assertTrue(rules[0]["is_active"])
 
+    def test_decimal_target_price_keeps_full_precision(self):
+        target = Decimal("90.123456789")
+        self.database.add_price_tracking(123, "Молоко", target)
+        rule = self.database.get_price_tracking(123)[0]
+        self.assertEqual(rule["target_price"], target)
+
     def test_rules_are_isolated_by_user(self):
         self.database.add_price_tracking(123, "Молоко", Decimal("90"))
         self.assertEqual(self.database.get_price_tracking(456), [])
