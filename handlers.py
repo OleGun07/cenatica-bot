@@ -134,8 +134,10 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 )
             else:
                 lines = ["Избранные товары:"]
-                lines.extend(f"{i}. {item}" for i, item in enumerate(favorites, 1))
-                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+                for i, item in enumerate(favorites, 1):
+                    name = item["product_name"] or "Название пока недоступно"
+                    lines.append(f"{i}. {name}")
+                await message.reply_text("\n".join(lines), reply_markup=keyboard())
             return
 
         if text == "Корзина":
@@ -371,7 +373,9 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 "Затем отправьте /favorite."
             )
             return
-        added = database.add_favorite(update.effective_user.id, product_key)
+        added = database.add_favorite(
+            update.effective_user.id, product_key, product_name or ""
+        )
         if added:
             await update.effective_message.reply_text(
                 f"Сохранено в избранное: {product_name}",
