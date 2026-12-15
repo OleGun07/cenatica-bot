@@ -124,6 +124,20 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             )
             return
 
+        if text == "Избранное":
+            favorites = database.get_favorites(user_id)
+            if not favorites:
+                await message.reply_text(
+                    "Избранное пока пусто. Найдите товар и после добавления в корзину "
+                    "отправьте команду /favorite, чтобы сохранить его.",
+                    reply_markup=keyboard(),
+                )
+            else:
+                lines = ["Избранные товары:"]
+                lines.extend(f"{i}. {item}" for i, item in enumerate(favorites, 1))
+                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+            return
+
         if text == "Корзина":
             await message.reply_text(basket_text(database.get_basket(user_id)), reply_markup=keyboard())
             return
@@ -264,9 +278,6 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 await message.reply_text("\n".join(lines), reply_markup=keyboard())
                 return
 
-            if text == "Избранное":
-                await message.reply_text("Избранное появится после подключения поиска товаров.")
-                return
             if text == "Отслеживание цены":
                 await message.reply_text("Отслеживание станет доступно после подключения источников цен.")
                 return
@@ -311,6 +322,8 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                     selected.provider, selected.external_id, canonical_id
                 )
             database.add_basket_item(user_id, canonical_id, str(quantity))
+            context.user_data["last_selected_product_key"] = canonical_id
+            context.user_data["last_selected_product_name"] = selected.name
             context.user_data.pop("selected_product", None)
             context.user_data.pop("search_results", None)
             await message.reply_text(
@@ -349,5 +362,27 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
 
     from telegram.ext import CommandHandler, MessageHandler, filters
     application.add_handler(CommandHandler("start", start))
+    async def favorite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        product_key = context.user_data.get("last_selected_product_key")
+        product_name = context.user_data.get("last_selected_product_name")
+        if not product_key:
+            await update.effective_message.reply_text(
+                "Сначала найдите товар и добавьте его в корзину. "
+                "Затем отправьте /favorite."
+            )
+            return
+        added = database.add_favorite(update.effective_user.id, product_key)
+        if added:
+            await update.effective_message.reply_text(
+                f"Сохранено в избранное: {product_name}",
+                reply_markup=keyboard(),
+            )
+        else:
+            await update.effective_message.reply_text(
+                f"Уже есть в избранном: {product_name}",
+                reply_markup=keyboard(),
+            )
+
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("favorite", favorite_command))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
