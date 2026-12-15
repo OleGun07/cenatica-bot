@@ -92,7 +92,7 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             context.user_data["awaiting_address"] = True
             await update.effective_message.reply_text(
                 "Ценатика сравнивает цены и скидки в сервисах доставки.\n"
-                "Выберите адрес на карте или отправьте его текстом.",
+                "Введите адрес в поиске на карте, выберите подходящий дом и подтвердите точку.",
                 reply_markup=address_picker_keyboard(base_url),
             )
 
@@ -116,16 +116,15 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             clear_pending(context)
 
         if text == "Изменить адрес":
-            await message.reply_text("Откройте карту, чтобы выбрать точку и подтвердить адрес. Либо отправьте адрес текстом — он сохранится без проверки координат.", reply_markup=address_picker_keyboard(base_url))
+            await message.reply_text("Откройте карту, найдите адрес, выберите подходящий дом и подтвердите его. Новый адрес сохранится только после подтверждения на карте.", reply_markup=address_picker_keyboard(base_url))
             return
 
         if context.user_data.get("awaiting_address"):
-            if len(text) < 5:
-                await message.reply_text("Адрес слишком короткий. Укажите город, улицу и номер дома.")
-                return
-            database.save_address(user_id, text)
-            context.user_data.pop("awaiting_address", None)
-            await message.reply_text(f"Адрес сохранён как текст: {text}\nКоординаты пока не указаны.", reply_markup=keyboard())
+            await message.reply_text(
+                "Для проверки адреса и сохранения координат откройте карту. "
+                "Введите адрес в строку поиска, выберите дом и подтвердите его.",
+                reply_markup=address_picker_keyboard(base_url),
+            )
             return
 
         if text == "Городские цены":
@@ -274,7 +273,10 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             address = database.get_address(user_id)
             if not address:
                 context.user_data["awaiting_address"] = True
-                await message.reply_text("Сначала укажите адрес доставки: город, улица и номер дома.")
+                await message.reply_text(
+                    "Сначала выберите адрес на карте и подтвердите его.",
+                    reply_markup=address_picker_keyboard(base_url),
+                )
                 return
             if text == "Найти товар":
                 context.user_data["awaiting_search"] = True
