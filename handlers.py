@@ -10,6 +10,9 @@ from catalog import Catalog
 from database import Database
 from basket_service import compare_saved_basket
 from product_selection import selected_product_key
+from city_prices import filter_fresh_city_prices
+from providers.shopoclick import search_city_prices
+from shopoclick_service import ShopoclickService
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +23,13 @@ MENU = [
     ["Удалить из корзины", "Очистить корзину"],
     ["Сравнить корзину"],
     ["Избранное", "Отслеживание цены"],
+    ["Городские цены"],
     ["Изменить адрес"],
 ]
 MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
                 "awaiting_basket_quantity", "awaiting_search",
-                "awaiting_product_selection", "awaiting_product_quantity")
+                "awaiting_product_selection", "awaiting_product_quantity", "awaiting_city_price_search")
 
 
 def keyboard():
@@ -70,7 +74,7 @@ def services_unavailable_text() -> str:
     )
 
 
-def setup_handlers(application, database: Database, catalog: Catalog) -> None:
+def setup_handlers(application, database: Database, catalog: Catalog, shopoclick: ShopoclickService | None = None) -> None:
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         clear_pending(context)
         user_id = update.effective_user.id
@@ -124,6 +128,37 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             )
             return
 
+        if text == "Городские цены":
+            if shopoclick is None or not shopoclick.is_configured:
+                await message.reply_text("Городской каталог пока не настроен.", reply_markup=keyboard())
+                return
+            context.user_data["awaiting_city_price_search"] = True
+            await message.reply_text("Введите название товара для поиска по городским справочным ценам.", reply_markup=keyboard())
+            return
+
+        if context.user_data.pop("awaiting_city_price_search", False):
+            if shopoclick is None or not shopoclick.is_configured:
+                await message.reply_text("Источник городских цен не настроен.")
+                return
+            try:
+                export = await shopoclick.get_export()
+                matches = search_city_prices(export, text, limit=10)
+                matches = filter_fresh_city_prices(matches)
+            except Exception:
+                logger.exception("Could not load Shopoclick city-price feed")
+                await message.reply_text("Не удалось загрузить городской каталог. Попробуйте позже.")
+                return
+            if not matches:
+                await message.reply_text(f"По запросу «{text}» свежие цены не найдены в городе {export.city}.", reply_markup=keyboard())
+                return
+            lines = [f"Городские справочные цены — {export.city}", "Это цены по городу, не наличие и не доставка по вашему адресу.", ""]
+            for index, item in enumerate(matches, 1):
+                pack = f" · {item.pack_value} {item.pack_unit}" if item.pack_value is not None and item.pack_unit else ""
+                brand = f" · {item.brand}" if item.brand else ""
+                lines.append(f"{index}. {item.product_name}{brand}{pack}\\n{item.chain}: {item.price:.2f} {item.currency} (дата цены: {item.observed_on.isoformat()}")
+            lines.extend(["", f"Источник: {export.attribution}", export.attribution_url, f"Выгрузка сформирована: {export.generated_at.isoformat()}"])
+            await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+            return
         if text == "Избранное":
             favorites = database.get_favorites(user_id)
             if not favorites:
