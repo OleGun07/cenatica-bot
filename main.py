@@ -59,7 +59,7 @@ async def run() -> None:
         await site.start()
 
         await telegram_app.bot.set_webhook(
-            url=f"{settings.base_url}/telegram/{settings.webhook_secret}",
+            url=f"{settings.base_url}/telegram",
             secret_token=settings.webhook_secret,
             drop_pending_updates=True,
         )
