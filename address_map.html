@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Адрес доставки — Ценатика</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px system-ui;color:#17212b;background:#fff}header{padding:16px}h2{font-size:20px;margin:0 0 8px}p{margin:0 0 12px;color:#52606d;font-size:14px}form{display:flex;gap:8px;padding:0 16px 12px}input{min-width:0;flex:1;padding:12px;border:1px solid #cbd5df;border-radius:10px;font-size:16px}button{border:0;border-radius:10px;padding:12px 14px;background:#16865b;color:white;font-size:15px}#map{height:48vh;min-height:280px}#status{padding:12px 16px;font-size:14px;min-height:44px}.bottom{padding:12px 16px;display:grid;gap:8px}.bottom button{width:100%;font-weight:600}.secondary{background:#e8f2ed;color:#176344}#results{padding:0 16px;max-height:130px;overflow:auto}.result{padding:10px 0;border-bottom:1px solid #eee;font-size:14px}
+</style></head><body>
+<header><h2>Выберите адрес доставки</h2><p>Введите адрес с ошибками или без номера дома. Выберите подходящий вариант либо переместите метку на карте.</p></header>
+<form id="search"><input id="query" placeholder="Город, улица, дом" autocomplete="street-address"><button>Найти</button></form>
+<div id="results"></div><div id="map"></div><div id="status">Введите адрес и нажмите «Найти».</div>
+<div class="bottom"><button id="confirm">Подтвердить адрес</button><button class="secondary" id="locate">Моё местоположение</button></div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
+const map=L.map('map').setView([55.751244,37.618423],12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+let marker=L.marker(map.getCenter(),{draggable:true}).addTo(map), selected=null, timer=null;
+const status=document.getElementById('status'), results=document.getElementById('results');
+async function reverse(latlng){status.textContent='Определяем адрес…';try{const u=new URL('https://nominatim.openstreetmap.org/reverse');u.search=new URLSearchParams({format:'jsonv2',lat:latlng.lat,lon:latlng.lng,zoom:'18','accept-language':'ru'});const r=await fetch(u);if(!r.ok)throw Error('Ошибка геокодирования');const j=await r.json();selected={address:j.display_name,lat:latlng.lat,lon:latlng.lng};status.textContent=j.display_name||'Адрес не распознан. Передвиньте метку.';}catch(e){selected=null;status.textContent='Не удалось определить адрес. Передвиньте метку или попробуйте позже.';}}
+marker.on('dragend',()=>reverse(marker.getLatLng()));
+map.on('click',e=>{marker.setLatLng(e.latlng);reverse(e.latlng)});
+document.getElementById('search').addEventListener('submit',async e=>{e.preventDefault();const q=document.getElementById('query').value.trim();if(q.length<3){status.textContent='Введите более полный адрес.';return;}status.textContent='Ищем адрес…';results.innerHTML='';try{const u=new URL('https://nominatim.openstreetmap.org/search');u.search=new URLSearchParams({q,format:'jsonv2',addressdetails:'1',limit:'5','accept-language':'ru'});const r=await fetch(u);if(!r.ok)throw Error();const items=await r.json();if(!items.length){status.textContent='Ничего не найдено. Попробуйте указать город и улицу или выберите точку на карте.';return;}items.forEach(item=>{const el=document.createElement('div');el.className='result';el.textContent=item.display_name;el.onclick=()=>{const p=L.latLng(+item.lat,+item.lon);map.setView(p,17);marker.setLatLng(p);selected={address:item.display_name,lat:p.lat,lon:p.lng};status.textContent=item.display_name;results.innerHTML='';};results.appendChild(el);});status.textContent='Выберите подходящий вариант из списка.';}catch(e){status.textContent='Поиск временно недоступен. Попробуйте позже.';}});
+document.getElementById('confirm').onclick=()=>{if(!selected){status.textContent='Сначала выберите адрес или точку на карте.';return;}tg?.sendData(JSON.stringify({type:'address_selected',address:selected.address,latitude:selected.lat,longitude:selected.lon}));status.textContent='Адрес отправлен в Ценатику. Вернитесь в чат.';};
+document.getElementById('locate').onclick=()=>{if(!navigator.geolocation){status.textContent='Геолокация недоступна.';return;}navigator.geolocation.getCurrentPosition(p=>{const ll=L.latLng(p.coords.latitude,p.coords.longitude);map.setView(ll,17);marker.setLatLng(ll);reverse(ll)},()=>status.textContent='Не удалось получить геолокацию.')};
+</script></body></html>
