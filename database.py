@@ -446,6 +446,27 @@ class Database:
             for row in rows
         ]
 
+    def get_verified_price_tracking_for_offer(
+        self, provider: str, external_id: str, address: str
+    ) -> list[dict]:
+        """Return active exact-SKU/address rules with their owning Telegram IDs."""
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, telegram_id, product_query, target_price,
+                       provider, external_id, address
+                FROM price_tracking
+                WHERE is_active = 1 AND provider = ? AND external_id = ?
+                  AND address = ?
+                ORDER BY id
+                """,
+                (provider.strip(), external_id.strip(), address.strip()),
+            ).fetchall()
+        return [
+            {**dict(row), "target_price": Decimal(str(row["target_price"]))}
+            for row in rows
+        ]
+
     def queue_price_alert(
         self, telegram_id: int, tracking_id: int, observation_id: int
     ) -> int | None:
