@@ -1,4 +1,5 @@
 import tempfile
+from dataclasses import replace
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -67,8 +68,7 @@ class PriceMonitorTests(unittest.TestCase):
         self.assertEqual(len(self.database.get_pending_price_alerts(123)), 1)
 
     def test_other_address_rule_is_not_triggered(self):
-        product = self.product()
-        product.address = "Москва, Арбат, 5"
+        product = replace(self.product(), address="Москва, Арбат, 5")
         count = record_offers_and_queue_alerts(self.database, [product])
         self.assertEqual(count, 0)
 
