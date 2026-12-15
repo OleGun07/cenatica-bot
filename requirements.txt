@@ -1,1 +1,3 @@
+
 python-telegram-bot[webhooks]==21.10
+requests==2.32.5
