@@ -105,16 +105,14 @@ function choosePoint(lat,lon,address=''){
 function clearSuggestions(){
   suggestions.replaceChildren();
 }
-function selectAddressSuggestion(item){
+async function selectAddressSuggestion(item){
   clearSuggestions();results.replaceChildren();query.value=item.display_name;
-  selected=null;selectedAddress='';
-  showMap(Number(item.lat),Number(item.lon)).then(()=>{
-    choosePoint(item.lat,item.lon,item.display_name);
-  }).catch(()=>{
-    selected={lat:Number(item.lat),lon:Number(item.lon)};
-    selectedAddress=item.display_name;confirmButton.disabled=false;
-    setStatus('Адрес найден. Можно подтвердить его без карты.');
-  });
+  selected=null;selectedAddress='';confirmButton.disabled=true;setStatus('Проверяем выбранный адрес…');
+  try{
+    const resolved=await api('/geocode/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unrestricted_value:item.unrestricted_value})});
+    try{await showMap(Number(resolved.lat),Number(resolved.lon));choosePoint(resolved.lat,resolved.lon,item.display_name);}
+    catch(error){selected={lat:Number(resolved.lat),lon:Number(resolved.lon)};selectedAddress=item.display_name;confirmButton.disabled=false;setStatus('Адрес найден. Можно подтвердить его без карты.');}
+  }catch(error){setStatus(error.message||'Не удалось проверить адрес. Попробуйте поиск ещё раз.');}
 }
 query.addEventListener('input',()=>{
   clearTimeout(suggestionTimer);
@@ -147,7 +145,7 @@ query.addEventListener('input',()=>{
     }catch(error){
       if(error.name!=='AbortError'){clearSuggestions();setStatus('Подсказки временно недоступны. Используйте кнопку «Найти».');}
     }
-  },1000);
+  },450);
 });
 document.getElementById('search').addEventListener('submit',async e=>{
   e.preventDefault();clearTimeout(suggestionTimer);if(suggestionController)suggestionController.abort();clearSuggestions();
