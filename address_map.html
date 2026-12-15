@@ -120,6 +120,7 @@ query.addEventListener('input',()=>{
   clearTimeout(suggestionTimer);
   if(suggestionController)suggestionController.abort();
   selected=null;selectedAddress='';confirmButton.disabled=true;
+  mapCard.style.display='none';results.replaceChildren();
   const value=query.value.trim();
   if(value.length<3){clearSuggestions();return;}
   suggestionTimer=setTimeout(async()=>{
@@ -132,9 +133,14 @@ query.addEventListener('input',()=>{
       const items=await response.json();
       if(query.value.trim()!==value)return;
       clearSuggestions();
+      const unique=new Set();
       items.forEach(item=>{
+        const label=String(item.display_name||'').trim();
+        const key=label.toLocaleLowerCase('ru');
+        if(!label||unique.has(key)||unique.size>=5)return;
+        unique.add(key);
         const option=document.createElement('button');option.type='button';
-        option.className='suggestion';option.textContent=item.display_name;
+        option.className='suggestion';option.textContent=label;
         option.addEventListener('click',()=>selectAddressSuggestion(item));
         suggestions.appendChild(option);
       });
