@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, getcontext, localcontext, ROUND_HALF_UP, ROUND_HALF_EVEN, ROUND_DOWN
+from decimal import Decimal
 
 from providers.base import Availability, DiscountKind, Product
 
@@ -46,7 +46,7 @@ class ProductTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.make_product(price=Decimal("NaN"))
 
-    def test_currency_must_be_iso_style_code(self):
+    def test_currency_must_be_three_letter_uppercase_code(self):
         with self.assertRaises(ValueError):
             self.make_product(currency="руб.")
 
