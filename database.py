@@ -102,9 +102,11 @@ class Database:
                     for row in connection.execute("PRAGMA table_info(favorites)")
                 }
                 if "product_name" not in favorite_columns:
-                    connection.execute(
-                        "ALTER TABLE favorites ADD COLUMN product_name TEXT NOT NULL DEFAULT ''"
-                    )
+                    connection.execute("ALTER TABLE favorites ADD COLUMN product_name TEXT NOT NULL DEFAULT ''")
+                user_columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)")}
+                for column in ("address_latitude", "address_longitude"):
+                    if column not in user_columns:
+                        connection.execute(f"ALTER TABLE users ADD COLUMN {column} REAL")
                 tracking_columns = {
                     row["name"]
                     for row in connection.execute("PRAGMA table_info(price_tracking)")
@@ -243,19 +245,28 @@ class Database:
             ).fetchone()
         return row["address"] if row else None
 
-    def save_address(self, telegram_id: int, address: str) -> None:
+    def save_address(self, telegram_id: int, address: str, latitude: float | None = None, longitude: float | None = None) -> None:
+        address = address.strip()
+        if not address or ((latitude is None) != (longitude is None)):
+            raise ValueError("invalid address or coordinates")
+        if latitude is not None and not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ValueError("invalid coordinates")
         with closing(self.connect()) as connection:
             with connection:
                 connection.execute(
-                    """
-                    INSERT INTO users (telegram_id, address)
-                    VALUES (?, ?)
-                    ON CONFLICT(telegram_id) DO UPDATE SET
-                        address = excluded.address,
-                        updated_at = CURRENT_TIMESTAMP
-                    """,
-                    (telegram_id, address),
+                    """INSERT INTO users (telegram_id, address, address_latitude, address_longitude)
+                    VALUES (?, ?, ?, ?) ON CONFLICT(telegram_id) DO UPDATE SET
+                    address=excluded.address, address_latitude=excluded.address_latitude,
+                    address_longitude=excluded.address_longitude, updated_at=CURRENT_TIMESTAMP""",
+                    (telegram_id, address, latitude, longitude),
                 )
+
+    def get_address_coordinates(self, telegram_id: int) -> tuple[float, float] | None:
+        with closing(self.connect()) as connection:
+            row = connection.execute("SELECT address_latitude, address_longitude FROM users WHERE telegram_id = ?", (telegram_id,)).fetchone()
+        if not row or row["address_latitude"] is None or row["address_longitude"] is None:
+            return None
+        return float(row["address_latitude"]), float(row["address_longitude"])
 
     def add_basket_item(self, telegram_id: int, product_key: str, quantity: str = "1") -> None:
         self._ensure_user(telegram_id)
