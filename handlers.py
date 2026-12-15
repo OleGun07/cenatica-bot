@@ -155,9 +155,9 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             for index, item in enumerate(matches, 1):
                 pack = f" · {item.pack_value} {item.pack_unit}" if item.pack_value is not None and item.pack_unit else ""
                 brand = f" · {item.brand}" if item.brand else ""
-                lines.append(f"{index}. {item.product_name}{brand}{pack}\\n{item.chain}: {item.price:.2f} {item.currency} (дата цены: {item.observed_on.isoformat()}")
+                lines.append(f"{index}. {item.product_name}{brand}{pack}\n{item.chain}: {item.price:.2f} {item.currency} (дата цены: {item.observed_on.isoformat()})")
             lines.extend(["", f"Источник: {export.attribution}", export.attribution_url, f"Выгрузка сформирована: {export.generated_at.isoformat()}"])
-            await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+            await message.reply_text("\n".join(lines), reply_markup=keyboard())
             return
         if text == "Избранное":
             favorites = database.get_favorites(user_id)
