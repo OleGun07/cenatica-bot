@@ -3,7 +3,7 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation
 
-from telegram import ReplyKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import ContextTypes
 
 from catalog import Catalog
@@ -74,7 +74,11 @@ def services_unavailable_text() -> str:
     )
 
 
-def setup_handlers(application, database: Database, catalog: Catalog, shopoclick: ShopoclickService | None = None) -> None:
+def address_picker_keyboard(base_url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton("Открыть карту", web_app=WebAppInfo(url=f"{base_url.rstrip('/')}/address"))]])
+
+
+def setup_handlers(application, database: Database, catalog: Catalog, shopoclick: ShopoclickService | None = None, base_url: str = 'https://cenatica-bot.onrender.com') -> None:
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         clear_pending(context)
         user_id = update.effective_user.id
@@ -88,8 +92,8 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             context.user_data["awaiting_address"] = True
             await update.effective_message.reply_text(
                 "Ценатика сравнивает цены и скидки в сервисах доставки.\n"
-                "Для начала укажите город, улицу и номер дома.",
-                reply_markup=keyboard(),
+                "Выберите адрес на карте или отправьте его текстом.",
+                reply_markup=address_picker_keyboard(base_url),
             )
 
     async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -112,8 +116,7 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             clear_pending(context)
 
         if text == "Изменить адрес":
-            context.user_data["awaiting_address"] = True
-            await message.reply_text("Введите новый адрес: город, улица и номер дома.")
+            await message.reply_text("Откройте карту, чтобы выбрать точку и подтвердить адрес. Либо отправьте адрес текстом — он сохранится без проверки координат.", reply_markup=address_picker_keyboard(base_url))
             return
 
         if context.user_data.get("awaiting_address"):
@@ -122,10 +125,7 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
                 return
             database.save_address(user_id, text)
             context.user_data.pop("awaiting_address", None)
-            await message.reply_text(
-                f"Адрес сохранён: {text}\n\nВыберите раздел.",
-                reply_markup=keyboard(),
-            )
+            await message.reply_text(f"Адрес сохранён как текст: {text}\nКоординаты пока не указаны.", reply_markup=keyboard())
             return
 
         if text == "Городские цены":
@@ -399,6 +399,30 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
         await message.reply_text("Выберите раздел с помощью кнопок меню или отправьте /help.")
 
     from telegram.ext import CommandHandler, MessageHandler, filters
+    from webapp_security import validate_telegram_init_data
+
+    async def handle_web_app_data(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        message = update.effective_message
+        if not message or not message.web_app_data:
+            return
+        import json
+        try:
+            payload = json.loads(message.web_app_data.data)
+            if payload.get("type") != "address_selected":
+                raise ValueError("unknown payload")
+            user = validate_telegram_init_data(payload.get("init_data", ""), context.bot.token)
+            if not user or int(user.get("id", -1)) != update.effective_user.id:
+                raise ValueError("invalid Telegram session")
+            address = str(payload.get("address", "")).strip()
+            latitude, longitude = float(payload["latitude"]), float(payload["longitude"])
+            if not address or len(address) > 500 or not (-90 <= latitude <= 90) or not (-180 <= longitude <= 180):
+                raise ValueError("invalid address data")
+            database.save_address(user["id"], address, latitude, longitude)
+            await message.reply_text(f"Адрес сохранён: {address}\nКоординаты записаны. Выберите раздел.", reply_markup=keyboard())
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+            await message.reply_text("Не удалось подтвердить адрес. Откройте карту из меню и повторите выбор.")
+
+    application.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, handle_web_app_data))
     application.add_handler(CommandHandler("start", start))
     async def favorite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         product_key = context.user_data.get("last_selected_product_key")
