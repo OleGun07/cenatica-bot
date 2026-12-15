@@ -197,6 +197,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
         return web.json_response(suggestions)
 
     async def select_address(request: web.Request) -> web.Response:
+        nonlocal last_geocode_request
         api_key = os.getenv("DADATA_API_KEY", "").strip()
         if not api_key:
             raise web.HTTPServiceUnavailable(text="Address selection is not configured")
