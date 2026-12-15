@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import AsyncMock
 from decimal import Decimal
 
+from catalog import Catalog
 from providers.perekrestok_provider import PerekrestokProvider
 
 
@@ -39,6 +40,25 @@ class PerekrestokProviderTests(unittest.IsolatedAsyncioTestCase):
             await provider.search("молоко", "  ")
 
         fetcher.assert_not_awaited()
+
+    async def test_provider_works_through_shared_catalog(self):
+        fetcher = AsyncMock(return_value={"products": [
+            {
+                "id": "1", "name": "Молоко", "price": "89.90",
+                "availability": "available",
+            },
+            {
+                "id": "2", "name": "Хлеб", "price": "55.00",
+                "availability": "available",
+            },
+        ]})
+        provider = PerekrestokProvider(fetcher)
+        catalog = Catalog([provider])
+
+        products = await catalog.search("молоко", "Москва, Тверская, 10с1")
+
+        self.assertEqual([product.name for product in products], ["Молоко"])
+        self.assertEqual(products[0].address, "Москва, Тверская, 10с1")
 
     async def test_kopeck_payload_can_be_configured(self):
         fetcher = AsyncMock(return_value={"items": [
