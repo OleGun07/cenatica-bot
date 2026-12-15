@@ -248,18 +248,18 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                     if result.total is None:
                         missing = ", ".join(result.missing_product_keys)
                         lines.append(
-                            f"\\n{result.provider}: неполная корзина. "
+                            f"\n{result.provider}: неполная корзина. "
                             f"Не найдены: {missing}"
                         )
                     else:
                         lines.append(
-                            f"\\n{result.provider}: {result.total:.2f} {result.currency}"
+                            f"\n{result.provider}: {result.total:.2f} {result.currency}"
                         )
                 lines.append(
-                    "\\n\\nРезультаты учитывают только товары с подтверждённым "
+                    "\n\nРезультаты учитывают только товары с подтверждённым "
                     "соответствием SKU и канонического ID."
                 )
-                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+                await message.reply_text("\n".join(lines), reply_markup=keyboard())
                 return
 
             if text == "Избранное":
