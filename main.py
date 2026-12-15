@@ -21,6 +21,8 @@ logging.basicConfig(
     level=logging.INFO,
 )
 logger = logging.getLogger("cenatica")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 async def run() -> None:
@@ -115,7 +117,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
     web_app = web.Application()
     geocode_lock = asyncio.Lock()
     last_geocode_request = 0.0
-    webhook_path = f"/telegram/{webhook_secret}"
+    webhook_path = "/telegram"
 
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "service": "cenatica-bot"})
