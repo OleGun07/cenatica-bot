@@ -128,8 +128,8 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             favorites = database.get_favorites(user_id)
             if not favorites:
                 await message.reply_text(
-                    "Избранное пока пусто. Найдите товар и после добавления в корзину "
-                    "отправьте команду /favorite, чтобы сохранить его.",
+                    "Избранное пока пусто. Найдите товар, добавьте его в корзину "
+                    "и отправьте /favorite, чтобы сохранить.",
                     reply_markup=keyboard(),
                 )
             else:
@@ -137,6 +137,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 for i, item in enumerate(favorites, 1):
                     name = item["product_name"] or "Название пока недоступно"
                     lines.append(f"{i}. {name}")
+                lines.append("\nУдалить позицию: /unfavorite номер")
                 await message.reply_text("\n".join(lines), reply_markup=keyboard())
             return
 
@@ -387,6 +388,46 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 reply_markup=keyboard(),
             )
 
+    async def favorites_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        favorites = database.get_favorites(update.effective_user.id)
+        if not favorites:
+            await update.effective_message.reply_text(
+                "Избранное пока пусто.", reply_markup=keyboard()
+            )
+            return
+        lines = ["Избранные товары:"]
+        for index, item in enumerate(favorites, 1):
+            name = item["product_name"] or "Название пока недоступно"
+            lines.append(f"{index}. {name}")
+        lines.append("\nУдалить позицию: /unfavorite номер")
+        await update.effective_message.reply_text(
+            "\n".join(lines), reply_markup=keyboard()
+        )
+
+    async def unfavorite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        favorites = database.get_favorites(update.effective_user.id)
+        if not context.args or not context.args[0].isdigit():
+            await update.effective_message.reply_text(
+                "Укажите номер позиции. Например: /unfavorite 2"
+            )
+            return
+        index = int(context.args[0])
+        if index < 1 or index > len(favorites):
+            await update.effective_message.reply_text(
+                f"Введите номер от 1 до {len(favorites)}."
+            )
+            return
+        item = favorites[index - 1]
+        database.remove_favorite(
+            update.effective_user.id, item["product_key"]
+        )
+        name = item["product_name"] or "Товар"
+        await update.effective_message.reply_text(
+            f"Удалено из избранного: {name}", reply_markup=keyboard()
+        )
+
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("favorite", favorite_command))
+    application.add_handler(CommandHandler("favorites", favorites_command))
+    application.add_handler(CommandHandler("unfavorite", unfavorite_command))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
