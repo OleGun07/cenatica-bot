@@ -467,7 +467,14 @@ class Database:
                 (provider.strip(), external_id.strip(), address.strip()),
             ).fetchall()
         return [
-            {**dict(row), "target_price": Decimal(str(row["target_price"]))}
+            {
+                **dict(row),
+                "target_price": (
+                    Decimal(row["target_price_decimal"])
+                    if row["target_price_decimal"] is not None
+                    else Decimal(str(row["target_price"]))
+                ),
+            }
             for row in rows
         ]
 
