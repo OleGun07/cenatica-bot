@@ -3,6 +3,10 @@ import unittest
 from pathlib import Path
 
 from database import Database
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from providers.base import Availability, DiscountKind, Product
 
 
 class DatabaseTests(unittest.TestCase):
@@ -13,6 +17,38 @@ class DatabaseTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def make_product(self, *, price="99.90", observed_at=None, address="Москва"):
+        return Product(
+            provider="perekrestok", external_id="sku-1", name="Молоко 1 л",
+            price=Decimal(price), old_price=Decimal("119.90"),
+            availability=Availability.IN_STOCK, address=address,
+            observed_at=observed_at or datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc),
+            discount_kind=DiscountKind.SALE,
+        )
+
+    def test_price_observation_can_be_saved_and_read(self):
+        self.assertTrue(self.database.record_price_observation(self.make_product()))
+        history = self.database.get_price_history("perekrestok", "sku-1", "Москва")
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["price"], Decimal("99.90"))
+        self.assertEqual(history[0]["old_price"], Decimal("119.90"))
+
+    def test_duplicate_price_observation_is_ignored(self):
+        product = self.make_product()
+        self.assertTrue(self.database.record_price_observation(product))
+        self.assertFalse(self.database.record_price_observation(product))
+        self.assertEqual(len(self.database.get_price_history("perekrestok", "sku-1", "Москва")), 1)
+
+    def test_price_history_is_isolated_by_exact_address(self):
+        self.database.record_price_observation(self.make_product(address="Москва, дом 1"))
+        self.database.record_price_observation(self.make_product(address="Москва, дом 2"))
+        self.assertEqual(len(self.database.get_price_history("perekrestok", "sku-1", "Москва, дом 1")), 1)
+        self.assertEqual(self.database.get_price_history("perekrestok", "sku-1", "Москва, дом 2")[0]["price"], Decimal("99.90"))
+
+    def test_price_history_limit_is_validated(self):
+        with self.assertRaises(ValueError):
+            self.database.get_price_history("perekrestok", "sku-1", "Москва", limit=0)
 
     def test_address_is_missing_for_new_user(self):
         self.assertIsNone(self.database.get_address(123))
