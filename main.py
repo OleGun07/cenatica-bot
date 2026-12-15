@@ -34,10 +34,11 @@ RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
 PORT = int(os.getenv("PORT", "10000"))
 
 SAMOKAT_MCP_URL = "https://ai.samokat.ru/mcp"
+SAMOKAT_AUTH_URL = "https://auth.samokat.ru"
 
 
 # --------------------------------------------------
-# ВРЕМЕННЫЕ ДЕМО-ДАННЫЕ
+# ДЕМО-ДАННЫЕ
 # --------------------------------------------------
 
 DEALS = [
@@ -63,7 +64,7 @@ DEALS = [
 
 
 # --------------------------------------------------
-# ФОРМАТИРОВАНИЕ ТОВАРОВ
+# ТОВАРЫ И МЕНЮ
 # --------------------------------------------------
 
 def format_deal(deal):
@@ -84,10 +85,6 @@ def format_deal(deal):
     )
 
 
-# --------------------------------------------------
-# ГЛАВНОЕ МЕНЮ
-# --------------------------------------------------
-
 async def show_menu(message, context):
     address = context.user_data.get("address", "Не указан")
 
@@ -107,15 +104,10 @@ async def show_menu(message, context):
     ]
 
     await message.reply_text(
-        f"Адрес доставки: {address}\n\n"
-        "Выбери нужный раздел:",
+        f"Адрес доставки: {address}\n\nВыбери раздел:",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-
-# --------------------------------------------------
-# КОМАНДА START
-# --------------------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["awaiting_address"] = True
@@ -127,10 +119,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Например: Москва, Тверская улица, дом 10"
     )
 
-
-# --------------------------------------------------
-# ПОЛУЧЕНИЕ АДРЕСА
-# --------------------------------------------------
 
 async def receive_address(
     update: Update,
@@ -151,13 +139,8 @@ async def receive_address(
     context.user_data["awaiting_address"] = False
 
     await update.message.reply_text("Адрес сохранён.")
-
     await show_menu(update.message, context)
 
-
-# --------------------------------------------------
-# ОБРАБОТКА КНОПОК
-# --------------------------------------------------
 
 async def show_deals(
     update: Update,
@@ -217,7 +200,7 @@ class SiteHTMLParser(HTMLParser):
 
 
 # --------------------------------------------------
-# ИЗУЧЕНИЕ САЙТА
+# ИЗУЧЕНИЕ САЙТОВ
 # --------------------------------------------------
 
 def inspect_site(url, site_name):
@@ -267,14 +250,10 @@ def inspect_site(url, site_name):
         ]
 
         for word in keywords:
-            lines.append(
-                f"{word}: {lower_html.count(word)}"
-            )
+            lines.append(f"{word}: {lower_html.count(word)}")
 
         lines.append("")
-        lines.append(
-            f"JavaScript-файлов: {len(parser.scripts)}"
-        )
+        lines.append(f"JavaScript-файлов: {len(parser.scripts)}")
 
         for script in parser.scripts[:10]:
             lines.append(urljoin(final_url, script))
@@ -285,49 +264,34 @@ def inspect_site(url, site_name):
         return f"{site_name}: HTTP {error.code}"
 
     except Exception as error:
-        logging.warning(
-            "Ошибка проверки %s: %s",
-            site_name,
-            error,
-        )
+        logging.warning("Ошибка проверки %s: %s", site_name, error)
         return f"{site_name}: ошибка {type(error).__name__}"
 
 
 # --------------------------------------------------
-# ПРОВЕРКА ЯНДЕКС ЛАВКИ
+# ЯНДЕКС ЛАВКА
 # --------------------------------------------------
-
-def check_lavka_site():
-    return inspect_site(
-        "https://lavka.yandex.ru/",
-        "Яндекс Лавка",
-    )
-
 
 async def check_lavka(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    await update.message.reply_text(
-        "Проверяю Яндекс Лавку..."
-    )
+    await update.message.reply_text("Проверяю Яндекс Лавку...")
 
-    result = await asyncio.to_thread(check_lavka_site)
+    result = await asyncio.to_thread(
+        inspect_site,
+        "https://lavka.yandex.ru/",
+        "Яндекс Лавка",
+    )
 
     await update.message.reply_text(result[:3500])
 
-
-# --------------------------------------------------
-# ИЗУЧЕНИЕ ЯНДЕКС ЛАВКИ
-# --------------------------------------------------
 
 async def inspect_lavka(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    await update.message.reply_text(
-        "Изучаю HTML Яндекс Лавки..."
-    )
+    await update.message.reply_text("Изучаю HTML Яндекс Лавки...")
 
     result = await asyncio.to_thread(
         inspect_site,
@@ -340,16 +304,14 @@ async def inspect_lavka(
 
 
 # --------------------------------------------------
-# ПРОВЕРКА САМОКАТА
+# САМОКАТ
 # --------------------------------------------------
 
 async def check_samokat(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    await update.message.reply_text(
-        "Проверяю сайт Самоката..."
-    )
+    await update.message.reply_text("Проверяю сайт Самоката...")
 
     result = await asyncio.to_thread(
         inspect_site,
@@ -362,7 +324,7 @@ async def check_samokat(
 
 
 # --------------------------------------------------
-# ПРОВЕРКА MCP САМОКАТА
+# ПРОВЕРКА MCP
 # --------------------------------------------------
 
 def check_samokat_mcp():
@@ -399,10 +361,9 @@ def check_samokat_mcp():
             )
 
             return (
-                "Ответ MCP-сервера Самоката\n"
                 f"HTTP: {response.status}\n"
-                f"Content-Type: {response.headers.get('Content-Type')}\n\n"
-                f"Ответ сервера:\n{body[:5000]}"
+                f"Тип ответа: {response.headers.get('Content-Type')}\n"
+                f"Ответ:\n{body[:5000]}"
             )
 
     except urllib.error.HTTPError as error:
@@ -412,23 +373,14 @@ def check_samokat_mcp():
         )
 
         return (
-            "MCP-сервер ответил HTTP-ошибкой.\n"
             f"HTTP: {error.code}\n"
-            f"Заголовок WWW-Authenticate: "
-            f"{error.headers.get('WWW-Authenticate')}\n\n"
-            f"Ответ сервера:\n{body[:3000]}"
+            f"WWW-Authenticate: "
+            f"{error.headers.get('WWW-Authenticate')}\n"
+            f"Ответ:\n{body[:3000]}"
         )
 
     except Exception as error:
-        logging.warning(
-            "Ошибка проверки MCP Самоката: %s",
-            error,
-        )
-
-        return (
-            "Не удалось проверить MCP-сервер.\n"
-            f"Тип ошибки: {type(error).__name__}"
-        )
+        return f"Ошибка MCP: {type(error).__name__}"
 
 
 async def checksamokatmcp(
@@ -436,10 +388,113 @@ async def checksamokatmcp(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     await update.message.reply_text(
-        "Проверяю официальный MCP-интерфейс Самоката..."
+        "Проверяю MCP-сервер Самоката..."
     )
 
     result = await asyncio.to_thread(check_samokat_mcp)
+
+    await update.message.reply_text(result[:3500])
+
+
+# --------------------------------------------------
+# НОВАЯ ПРОВЕРКА OAUTH-МЕТАДАННЫХ
+# --------------------------------------------------
+
+def check_samokat_oauth():
+    urls = [
+        (
+            "OAuth Authorization Server Metadata",
+            "https://auth.samokat.ru/.well-known/oauth-authorization-server",
+        ),
+        (
+            "OpenID Connect Discovery",
+            "https://auth.samokat.ru/.well-known/openid-configuration",
+        ),
+    ]
+
+    results = []
+
+    for name, url in urls:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Cenatica/1.0",
+                "Accept": "application/json",
+            },
+        )
+
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                body = response.read(20000).decode(
+                    "utf-8",
+                    errors="replace",
+                )
+
+                try:
+                    data = json.loads(body)
+
+                    important_fields = [
+                        "issuer",
+                        "authorization_endpoint",
+                        "token_endpoint",
+                        "registration_endpoint",
+                        "scopes_supported",
+                        "response_types_supported",
+                        "grant_types_supported",
+                        "code_challenge_methods_supported",
+                        "token_endpoint_auth_methods_supported",
+                    ]
+
+                    lines = [
+                        f"{key}: {json.dumps(data[key], ensure_ascii=False)}"
+                        for key in important_fields
+                        if key in data
+                    ]
+
+                    details = "\n".join(lines)
+
+                    if not details:
+                        details = body[:4000]
+
+                except json.JSONDecodeError:
+                    details = body[:4000]
+
+                results.append(
+                    f"{name}\n"
+                    f"HTTP: {response.status}\n"
+                    f"{details}\n"
+                )
+
+        except urllib.error.HTTPError as error:
+            body = error.read(3000).decode(
+                "utf-8",
+                errors="replace",
+            )
+
+            results.append(
+                f"{name}\n"
+                f"HTTP: {error.code}\n"
+                f"{body[:1000]}\n"
+            )
+
+        except Exception as error:
+            results.append(
+                f"{name}\n"
+                f"Ошибка: {type(error).__name__}\n"
+            )
+
+    return "\n".join(results)
+
+
+async def checksamokatoauth(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await update.message.reply_text(
+        "Изучаю официальные настройки авторизации Самоката..."
+    )
+
+    result = await asyncio.to_thread(check_samokat_oauth)
 
     for index in range(0, len(result), 3500):
         await update.message.reply_text(result[index:index + 3500])
@@ -462,14 +517,13 @@ def main():
 
     app = Application.builder().token(TOKEN).build()
 
-    # Команды
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("checklavka", check_lavka))
     app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
     app.add_handler(CommandHandler("checksamokat", check_samokat))
     app.add_handler(CommandHandler("checksamokatmcp", checksamokatmcp))
+    app.add_handler(CommandHandler("checksamokatoauth", checksamokatoauth))
 
-    # Адрес
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -477,7 +531,6 @@ def main():
         )
     )
 
-    # Кнопки
     app.add_handler(
         CallbackQueryHandler(
             show_deals,
@@ -492,7 +545,6 @@ def main():
         )
     )
 
-    # Webhook Render
     app.run_webhook(
         listen="0.0.0.0",
         port=PORT,
