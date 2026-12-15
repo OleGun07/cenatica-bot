@@ -1,6 +1,9 @@
 
 import os
 import logging
+import asyncio
+import urllib.request
+import urllib.error
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -86,10 +89,7 @@ async def show_menu(message, context):
     )
 
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["awaiting_address"] = True
 
     await update.message.reply_text(
@@ -120,10 +120,7 @@ async def receive_address(
     context.user_data["address"] = address
     context.user_data["awaiting_address"] = False
 
-    await update.message.reply_text(
-        "Адрес сохранён."
-    )
-
+    await update.message.reply_text("Адрес сохранён.")
     await show_menu(update.message, context)
 
 
@@ -154,6 +151,63 @@ async def handle_buttons(
         )
 
 
+def check_lavka_site():
+    url = "https://lavka.yandex.ru/"
+
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0"
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=20,
+        ) as response:
+            status = response.status
+            html = response.read(500000).decode(
+                "utf-8",
+                errors="ignore",
+            )
+
+            return (
+                f"Сайт Яндекс Лавки доступен.\n"
+                f"HTTP-статус: {status}\n"
+                f"Получено символов HTML: {len(html)}\n\n"
+                "Это предварительная проверка сайта. "
+                "Получение каталога и цен пока не проверено."
+            )
+
+    except urllib.error.HTTPError as error:
+        return (
+            f"Сайт ответил ошибкой HTTP: {error.code}\n"
+            "Автоматическое получение каталога пока не подтверждено."
+        )
+
+    except Exception as error:
+        logging.warning("Ошибка проверки Лавки: %s", error)
+
+        return (
+            "Не удалось подключиться к Яндекс Лавке.\n"
+            f"Тип ошибки: {type(error).__name__}"
+        )
+
+
+async def check_lavka(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await update.message.reply_text(
+        "Проверяю доступность сайта Яндекс Лавки..."
+    )
+
+    result = await asyncio.to_thread(check_lavka_site)
+
+    await update.message.reply_text(result)
+
+
 def main():
     if not TOKEN:
         raise RuntimeError("Не задан BOT_TOKEN")
@@ -167,6 +221,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("checklavka", check_lavka))
 
     app.add_handler(
         MessageHandler(
@@ -176,7 +231,10 @@ def main():
     )
 
     app.add_handler(
-        CallbackQueryHandler(show_deals, pattern="^deals$")
+        CallbackQueryHandler(
+            show_deals,
+            pattern="^deals$",
+        )
     )
 
     app.add_handler(
