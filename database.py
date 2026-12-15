@@ -190,6 +190,22 @@ class Database:
                 )
         return cursor.rowcount > 0
 
+    def get_price_observation_id(self, product: Product) -> int | None:
+        """Find the stored snapshot matching an offer's exact observation timestamp."""
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT id FROM price_observations
+                WHERE provider = ? AND external_id = ? AND address = ?
+                  AND observed_at = ?
+                """,
+                (
+                    product.provider, product.external_id, product.address.strip(),
+                    product.observed_at.isoformat(),
+                ),
+            ).fetchone()
+        return int(row["id"]) if row else None
+
     def get_price_history(
         self, provider: str, external_id: str, address: str, *, limit: int = 100
     ) -> list[dict]:
