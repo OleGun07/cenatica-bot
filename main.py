@@ -13,7 +13,6 @@ from catalog import Catalog
 from config import Settings
 from database import Database
 from handlers import keyboard, setup_handlers
-from shopoclick_service import ShopoclickService
 from price_alerts import deliver_pending_price_alerts
 from webapp_security import validate_telegram_init_data
 
@@ -31,10 +30,9 @@ async def run() -> None:
     database = Database(settings.database_path)
     database.initialize()
     catalog = Catalog()
-    shopoclick = ShopoclickService(settings.shopoclick_json_url)
 
     telegram_app = Application.builder().token(settings.bot_token).build()
-    setup_handlers(telegram_app, database, catalog, shopoclick, settings.base_url)
+    setup_handlers(telegram_app, database, catalog, settings.base_url)
 
     runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret, database))
     app_initialized = False
