@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from basket import BasketItem, ProviderBasket, compare_basket
 from catalog import Catalog
 from database import Database
+from providers.base import Product
 
 
 async def compare_saved_basket(
@@ -34,7 +35,7 @@ async def compare_saved_basket(
         return []
 
     products = await catalog.offers(address)
-    mapped_offers: list[tuple[str, object]] = []
+    mapped_offers: list[tuple[str, Product]] = []
     for product in products:
         canonical_id = database.resolve_product_identity(
             product.provider, product.external_id
