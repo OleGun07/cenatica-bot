@@ -2,339 +2,156 @@
 import os
 import json
 import logging
-import asyncio
-import urllib.request
-import urllib.error
+import requests
 
-from html.parser import HTMLParser
-from urllib.parse import urljoin
-
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, ReplyKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
-    CallbackQueryHandler,
     MessageHandler,
     ContextTypes,
     filters,
 )
 
-# --------------------------------------------------
-# SETTINGS
-# --------------------------------------------------
-
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
 )
+logger = logging.getLogger(__name__)
 
-TOKEN = os.getenv("BOT_TOKEN")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
-RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
-PORT = int(os.getenv("PORT", "10000"))
+BASE_URL = "https://cenatica-bot.onrender.com"
 
-SAMOKAT_MCP_URL = "https://ai.samokat.ru/mcp"
-
-OAUTH_METADATA_URL = (
-    "https://auth.samokat.ru/.well-known/oauth-authorization-server"
-)
-
-RESOURCE_METADATA_URL = (
-    "https://ai.samokat.ru/.well-known/oauth-protected-resource/mcp"
-)
-
-
-# --------------------------------------------------
-# DEMO DATA
-# --------------------------------------------------
+CLIENT_METADATA_PATH = "/oauth/client-metadata.json"
 
 DEALS = [
     {
-        "name": "Молоко 2,5%",
-        "store": "Магазин А",
-        "price": 69,
+        "name": "Молоко Домик в деревне 2,5%, 930 мл",
+        "price": 49,
         "old_price": 99,
+        "store": "Яндекс Лавка",
     },
     {
-        "name": "Сыр российский",
-        "store": "Магазин Б",
-        "price": 299,
-        "old_price": 399,
-    },
-    {
-        "name": "Макароны",
-        "store": "Магазин В",
-        "price": 59,
-        "old_price": 89,
+        "name": "Молоко Домик в деревне 2,5%, 950 г",
+        "price": 69,
+        "old_price": 139,
+        "store": "Яндекс Лавка",
     },
 ]
 
 
-# --------------------------------------------------
-# MENU AND PRODUCTS
-# --------------------------------------------------
-
-def format_deal(deal):
-    discount = round(
-        (deal["old_price"] - deal["price"])
-        / deal["old_price"] * 100
-    )
-
-    saving = deal["old_price"] - deal["price"]
-
-    return (
-        f"Товар: {deal['name']}\n"
-        f"Магазин: {deal['store']}\n"
-        f"Цена: {deal['price']} ₽\n"
-        f"Старая цена: {deal['old_price']} ₽\n"
-        f"Скидка: {discount}%\n"
-        f"Экономия: {saving} ₽"
-    )
-
-
-async def show_menu(message, context):
-    address = context.user_data.get("address", "Не указан")
-
-    keyboard = [
+def get_keyboard():
+    return ReplyKeyboardMarkup(
         [
-            InlineKeyboardButton(
-                "Лучшие скидки",
-                callback_data="deals",
-            )
+            ["Лучшие скидки"],
+            ["Изменить адрес"],
         ],
-        [
-            InlineKeyboardButton(
-                "Изменить адрес",
-                callback_data="change_address",
-            )
-        ],
-    ]
-
-    await message.reply_text(
-        f"Адрес доставки: {address}\n\nВыбери раздел:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        resize_keyboard=True,
     )
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["awaiting_address"] = True
-
     await update.message.reply_text(
-        "Привет! Я Ценатика.\n\n"
-        "Помогаю находить скидки и сравнивать цены.\n\n"
-        "Укажи город, улицу и номер дома.\n"
-        "Например: Москва, Тверская улица, дом 10"
+        "Ценатика — сравнение цен и скидок.\n\n"
+        "Для начала укажите адрес доставки.",
+        reply_markup=get_keyboard(),
     )
 
 
-async def receive_address(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    if not context.user_data.get("awaiting_address"):
-        return
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text.strip()
 
-    address = update.message.text.strip()
-
-    if len(address) < 8:
-        await update.message.reply_text(
-            "Адрес слишком короткий. Укажи город, улицу и дом."
-        )
-        return
-
-    context.user_data["address"] = address
-    context.user_data["awaiting_address"] = False
-
-    await update.message.reply_text("Адрес сохранён.")
-    await show_menu(update.message, context)
-
-
-async def show_deals(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    query = update.callback_query
-    await query.answer()
-
-    for deal in DEALS:
-        await query.message.reply_text(format_deal(deal))
-
-
-async def handle_buttons(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    query = update.callback_query
-    await query.answer()
-
-    if query.data == "change_address":
-        context.user_data["awaiting_address"] = True
-
-        await query.message.reply_text(
-            "Укажи новый адрес доставки:\n"
-            "Город, улица и номер дома."
-        )
-
-
-# --------------------------------------------------
-# HTML PARSER
-# --------------------------------------------------
-
-class SiteHTMLParser(HTMLParser):
-
-    def __init__(self):
-        super().__init__()
-        self.title = ""
-        self.in_title = False
-        self.scripts = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-
-        if tag == "title":
-            self.in_title = True
-
-        if tag == "script" and attrs.get("src"):
-            self.scripts.append(attrs["src"])
-
-    def handle_endtag(self, tag):
-        if tag == "title":
-            self.in_title = False
-
-    def handle_data(self, data):
-        if self.in_title:
-            self.title += data
-
-
-# --------------------------------------------------
-# WEBSITE INSPECTION
-# --------------------------------------------------
-
-def inspect_site(url, site_name):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "Mozilla/5.0",
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "ru-RU,ru;q=0.9",
-        },
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=25) as response:
-            html = response.read(1000000).decode(
-                "utf-8",
-                errors="ignore",
+    if text == "Лучшие скидки":
+        lines = ["Лучшие скидки:\n"]
+        for item in DEALS:
+            discount = round(
+                (1 - item["price"] / item["old_price"]) * 100
+            )
+            lines.append(
+                f'{item["name"]}\n'
+                f'{item["store"]}\n'
+                f'{item["price"]} ₽ вместо {item["old_price"]} ₽ '
+                f'(-{discount}%)\n'
             )
 
-            final_url = response.geturl()
-            status = response.status
+        await update.message.reply_text("\n".join(lines))
+        return
 
-        parser = SiteHTMLParser()
-        parser.feed(html)
+    if text == "Изменить адрес":
+        await update.message.reply_text("Введите новый адрес доставки.")
+        return
 
-        lower_html = html.lower()
-
-        keywords = [
-            "catalog",
-            "product",
-            "search",
-            "api",
-            "graphql",
-            "price",
-            "offer",
-            "basket",
-        ]
-
-        lines = [
-            f"Сайт: {site_name}",
-            f"HTTP: {status}",
-            f"Размер HTML: {len(html)} символов",
-            f"Конечный адрес: {final_url}",
-            f"Заголовок: {parser.title.strip() or 'Не найден'}",
-            "",
-            "Ключевые слова:",
-        ]
-
-        for word in keywords:
-            lines.append(f"{word}: {lower_html.count(word)}")
-
-        lines.append("")
-        lines.append(f"JavaScript-файлов: {len(parser.scripts)}")
-
-        for script in parser.scripts[:10]:
-            lines.append(urljoin(final_url, script))
-
-        return "\n".join(lines)
-
-    except urllib.error.HTTPError as error:
-        return f"{site_name}: HTTP {error.code}"
-
-    except Exception as error:
-        logging.warning("Ошибка проверки %s: %s", site_name, error)
-        return f"{site_name}: ошибка {type(error).__name__}"
+    context.user_data["address"] = text
+    await update.message.reply_text(
+        f"Адрес сохранён: {text}\n\n"
+        "Теперь можно открыть раздел «Лучшие скидки».",
+        reply_markup=get_keyboard(),
+    )
 
 
-# --------------------------------------------------
-# YANDEX LAVKA
-# --------------------------------------------------
+async def check_lavka(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        response = requests.get(
+            "https://lavka.yandex.ru/",
+            timeout=20,
+            allow_redirects=True,
+        )
+        await update.message.reply_text(
+            f"Яндекс Лавка\n"
+            f"HTTP: {response.status_code}\n"
+            f"Конечный URL: {response.url}\n"
+            f"Размер ответа: {len(response.text)} символов"
+        )
+    except Exception as e:
+        await update.message.reply_text(f"Ошибка: {e}")
 
-async def check_lavka(
+
+async def inspect_lavka(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        response = requests.get(
+            "https://lavka.yandex.ru/",
+            timeout=20,
+            allow_redirects=True,
+        )
+        title = ""
+        if "<title>" in response.text.lower():
+            start = response.text.lower().find("<title>") + 7
+            end = response.text.lower().find("</title>", start)
+            if end > start:
+                title = response.text[start:end]
+
+        await update.message.reply_text(
+            f"HTTP: {response.status_code}\n"
+            f"Конечный URL: {response.url}\n"
+            f"Заголовок: {title[:300]}\n"
+            f"Размер HTML: {len(response.text)}"
+        )
+    except Exception as e:
+        await update.message.reply_text(f"Ошибка: {e}")
+
+
+async def check_samokat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        response = requests.get(
+            "https://samokat.ru/",
+            timeout=20,
+            allow_redirects=True,
+        )
+        await update.message.reply_text(
+            f"Самокат\nHTTP: {response.status_code}\n"
+            f"Конечный URL: {response.url}"
+        )
+    except Exception as e:
+        await update.message.reply_text(f"Ошибка: {e}")
+
+
+async def check_samokat_mcp(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
-    await update.message.reply_text("Проверяю Яндекс Лавку...")
+    url = "https://ai.samokat.ru/mcp"
 
-    result = await asyncio.to_thread(
-        inspect_site,
-        "https://lavka.yandex.ru/",
-        "Яндекс Лавка",
-    )
-
-    await update.message.reply_text(result[:3500])
-
-
-async def inspect_lavka(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    await update.message.reply_text("Изучаю HTML Яндекс Лавки...")
-
-    result = await asyncio.to_thread(
-        inspect_site,
-        "https://lavka.yandex.ru/",
-        "Яндекс Лавка",
-    )
-
-    for index in range(0, len(result), 3500):
-        await update.message.reply_text(result[index:index + 3500])
-
-
-# --------------------------------------------------
-# SAMOKAT WEBSITE
-# --------------------------------------------------
-
-async def check_samokat(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    await update.message.reply_text("Проверяю сайт Самоката...")
-
-    result = await asyncio.to_thread(
-        inspect_site,
-        "https://samokat.ru/",
-        "Самокат",
-    )
-
-    for index in range(0, len(result), 3500):
-        await update.message.reply_text(result[index:index + 3500])
-
-
-# --------------------------------------------------
-# SAMOKAT MCP TEST
-# --------------------------------------------------
-
-def check_samokat_mcp():
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -343,225 +160,165 @@ def check_samokat_mcp():
             "protocolVersion": "2025-03-26",
             "capabilities": {},
             "clientInfo": {
-                "name": "cenatica-test",
-                "version": "1.0.0",
+                "name": "Cenatica",
+                "version": "0.1.0",
             },
         },
     }
 
-    request = urllib.request.Request(
-        SAMOKAT_MCP_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "User-Agent": "Cenatica/1.0",
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        },
-        method="POST",
-    )
-
     try:
-        with urllib.request.urlopen(request, timeout=25) as response:
-            body = response.read(12000).decode(
-                "utf-8",
-                errors="replace",
-            )
-
-            return (
-                f"HTTP: {response.status}\n"
-                f"Тип ответа: {response.headers.get('Content-Type')}\n"
-                f"Ответ:\n{body[:5000]}"
-            )
-
-    except urllib.error.HTTPError as error:
-        body = error.read(8000).decode(
-            "utf-8",
-            errors="replace",
+        response = requests.post(
+            url,
+            json=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            },
+            timeout=20,
         )
 
-        return (
-            f"HTTP: {error.code}\n"
-            f"WWW-Authenticate: "
-            f"{error.headers.get('WWW-Authenticate')}\n"
-            f"Ответ:\n{body[:3000]}"
-        )
-
-    except Exception as error:
-        return f"Ошибка MCP: {type(error).__name__}"
-
-
-async def checksamokatmcp(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    await update.message.reply_text(
-        "Проверяю MCP-сервер Самоката..."
-    )
-
-    result = await asyncio.to_thread(check_samokat_mcp)
-
-    await update.message.reply_text(result[:3500])
-
-
-# --------------------------------------------------
-# OAUTH METADATA INSPECTION
-# --------------------------------------------------
-
-def fetch_json_metadata(name, url):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "Cenatica/1.0",
-            "Accept": "application/json",
-        },
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            body = response.read(30000).decode(
-                "utf-8",
-                errors="replace",
-            )
-
-            result = [
-                f"--- {name} ---",
-                f"HTTP: {response.status}",
-                f"URL: {response.geturl()}",
-            ]
-
-            try:
-                data = json.loads(body)
-
-                result.append(
-                    json.dumps(
-                        data,
-                        ensure_ascii=False,
-                        indent=2,
-                    )[:10000]
-                )
-
-            except json.JSONDecodeError:
-                result.append(body[:5000])
-
-            return "\n".join(result)
-
-    except urllib.error.HTTPError as error:
-        body = error.read(3000).decode(
-            "utf-8",
-            errors="replace",
-        )
-
-        return (
-            f"--- {name} ---\n"
-            f"HTTP: {error.code}\n"
-            f"Ответ: {body[:1500]}"
-        )
-
-    except Exception as error:
-        logging.warning(
-            "Ошибка получения метаданных %s: %s",
-            name,
-            error,
-        )
-
-        return (
-            f"--- {name} ---\n"
-            f"Ошибка: {type(error).__name__}"
-        )
-
-
-def inspect_samokat_registration():
-    oauth_result = fetch_json_metadata(
-        "OAuth Authorization Server Metadata",
-        OAUTH_METADATA_URL,
-    )
-
-    resource_result = fetch_json_metadata(
-        "Protected Resource Metadata",
-        RESOURCE_METADATA_URL,
-    )
-
-    return (
-        oauth_result
-        + "\n\n"
-        + resource_result
-    )
-
-
-async def checksamokatregistration(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    await update.message.reply_text(
-        "Получаю полные метаданные регистрации Самоката..."
-    )
-
-    result = await asyncio.to_thread(
-        inspect_samokat_registration
-    )
-
-    for index in range(0, len(result), 3500):
         await update.message.reply_text(
-            result[index:index + 3500]
+            f"HTTP: {response.status_code}\n"
+            f"WWW-Authenticate: "
+            f"{response.headers.get('WWW-Authenticate', 'нет')}\n"
+            f"Ответ:\n{response.text[:2500]}"
         )
+    except Exception as e:
+        await update.message.reply_text(f"Ошибка: {e}")
 
 
-# --------------------------------------------------
-# START APPLICATION
-# --------------------------------------------------
+async def check_samokat_oauth(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    urls = [
+        "https://auth.samokat.ru/.well-known/oauth-authorization-server",
+        "https://auth.samokat.ru/.well-known/openid-configuration",
+    ]
+
+    for url in urls:
+        try:
+            response = requests.get(url, timeout=20)
+            await update.message.reply_text(
+                f"URL: {url}\n"
+                f"HTTP: {response.status_code}\n"
+                f"{response.text[:3000]}"
+            )
+        except Exception as e:
+            await update.message.reply_text(f"Ошибка {url}: {e}")
+
+
+async def check_samokat_registration(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    urls = [
+        "https://auth.samokat.ru/.well-known/oauth-authorization-server",
+        "https://ai.samokat.ru/.well-known/oauth-protected-resource/mcp",
+    ]
+
+    for url in urls:
+        try:
+            response = requests.get(url, timeout=20)
+            await update.message.reply_text(
+                f"URL: {url}\n"
+                f"HTTP: {response.status_code}\n"
+                f"{response.text[:5000]}"
+            )
+        except Exception as e:
+            await update.message.reply_text(f"Ошибка {url}: {e}")
+
+
+async def oauth_metadata(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    metadata_url = BASE_URL + CLIENT_METADATA_PATH
+
+    metadata = {
+        "client_id": metadata_url,
+        "client_name": "Ценатика",
+        "client_uri": BASE_URL,
+        "redirect_uris": [
+            BASE_URL + "/oauth/callback"
+        ],
+        "grant_types": [
+            "authorization_code",
+            "refresh_token"
+        ],
+        "response_types": [
+            "code"
+        ],
+        "token_endpoint_auth_method": "none",
+        "scope": "mcp.samokat.showcase:view",
+    }
+
+    await update.message.reply_text(
+        "Тестовый OAuth-документ:\n"
+        + json.dumps(metadata, ensure_ascii=False, indent=2)
+    )
+
+
+async def check_render_metadata(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    url = BASE_URL + CLIENT_METADATA_PATH
+
+    try:
+        response = requests.get(url, timeout=20)
+        await update.message.reply_text(
+            f"Проверка OAuth-документа на Render\n"
+            f"URL: {url}\n"
+            f"HTTP: {response.status_code}\n"
+            f"Content-Type: {response.headers.get('Content-Type')}\n"
+            f"Ответ:\n{response.text[:3000]}"
+        )
+    except Exception as e:
+        await update.message.reply_text(f"Ошибка: {e}")
+
 
 def main():
-
-    if not TOKEN:
+    if not BOT_TOKEN:
         raise RuntimeError("Не задан BOT_TOKEN")
 
     if not WEBHOOK_SECRET:
         raise RuntimeError("Не задан WEBHOOK_SECRET")
 
-    if not RENDER_URL:
-        raise RuntimeError("Не задан RENDER_EXTERNAL_URL")
+    application = Application.builder().token(BOT_TOKEN).build()
 
-    app = Application.builder().token(TOKEN).build()
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("checklavka", check_lavka))
-    app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
-    app.add_handler(CommandHandler("checksamokat", check_samokat))
-    app.add_handler(CommandHandler("checksamokatmcp", checksamokatmcp))
-    app.add_handler(
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("checklavka", check_lavka))
+    application.add_handler(CommandHandler("inspectlavka", inspect_lavka))
+    application.add_handler(CommandHandler("checksamokat", check_samokat))
+    application.add_handler(
+        CommandHandler("checksamokatmcp", check_samokat_mcp)
+    )
+    application.add_handler(
+        CommandHandler("checksamokatoauth", check_samokat_oauth)
+    )
+    application.add_handler(
         CommandHandler(
             "checksamokatregistration",
-            checksamokatregistration,
+            check_samokat_registration,
         )
     )
-
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            receive_address,
-        )
+    application.add_handler(
+        CommandHandler("oauthmetadata", oauth_metadata)
+    )
+    application.add_handler(
+        CommandHandler("checkrendermetadata", check_render_metadata)
+    )
+    application.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message)
     )
 
-    app.add_handler(
-        CallbackQueryHandler(
-            show_deals,
-            pattern="^deals$",
-        )
-    )
-
-    app.add_handler(
-        CallbackQueryHandler(
-            handle_buttons,
-            pattern="^change_address$",
-        )
-    )
-
-    app.run_webhook(
+    application.run_webhook(
         listen="0.0.0.0",
-        port=PORT,
+        port=int(os.environ.get("PORT", 10000)),
         url_path=WEBHOOK_SECRET,
-        webhook_url=f"{RENDER_URL}/{WEBHOOK_SECRET}",
-        secret_token=WEBHOOK_SECRET,
+        webhook_url=f"{BASE_URL}/{WEBHOOK_SECRET}",
+        drop_pending_updates=True,
     )
 
 
