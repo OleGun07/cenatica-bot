@@ -242,7 +242,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
                 raise web.HTTPBadGateway(text="Address search provider is unavailable") from None
         if kind == "search":
             import re
-            requested_house = re.search(r"(?:^|\\s)(\\d+[А-Яа-яA-Za-z]?(?:/\\d+[А-Яа-яA-Za-z]?)?)\\s*$", query)
+            requested_house = re.search(r"(?:^|\s)(\d+[А-Яа-яA-Za-z]?(?:/\d+[А-Яа-яA-Za-z]?)?)\s*$", query)
             requested_house = requested_house.group(1).casefold() if requested_house else None
             results = []
             seen = set()
