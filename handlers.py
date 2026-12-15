@@ -9,6 +9,7 @@ from telegram.ext import ContextTypes
 from catalog import Catalog
 from database import Database
 from basket_service import compare_saved_basket
+from product_selection import selected_product_key
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,8 @@ MENU = [
 ]
 MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
-                "awaiting_basket_quantity", "awaiting_search")
+                "awaiting_basket_quantity", "awaiting_search",
+                "awaiting_product_selection", "awaiting_product_quantity")
 
 
 def keyboard():
@@ -271,6 +273,47 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             await message.reply_text(services_unavailable_text())
             return
 
+        if context.user_data.pop("awaiting_product_selection", False):
+            products = context.user_data.get("search_results", [])
+            if not text.isdigit() or not 1 <= int(text) <= len(products):
+                context.user_data["awaiting_product_selection"] = True
+                await message.reply_text(f"Введите номер товара от 1 до {len(products)}.")
+                return
+            selected = products[int(text) - 1]
+            context.user_data["selected_product"] = selected
+            context.user_data["awaiting_product_quantity"] = True
+            await message.reply_text(
+                f"Выбран товар: {selected.name}\\n"
+                f"{selected.provider}: {selected.price} {selected.currency}\\n\\n"
+                "Введите количество. Например: 2 или 0,5."
+            )
+            return
+
+        if context.user_data.pop("awaiting_product_quantity", False):
+            selected = context.user_data.get("selected_product")
+            if selected is None:
+                await message.reply_text("Выбор товара устарел. Повторите поиск.")
+                return
+            try:
+                quantity = parse_quantity(text)
+            except (InvalidOperation, ValueError):
+                context.user_data["awaiting_product_quantity"] = True
+                await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
+                return
+            canonical_id = selected_product_key(selected.provider, selected.external_id)
+            database.register_product_identity(
+                selected.provider, selected.external_id, canonical_id
+            )
+            database.add_basket_item(user_id, canonical_id, str(quantity))
+            context.user_data.pop("selected_product", None)
+            context.user_data.pop("search_results", None)
+            await message.reply_text(
+                f"Добавлено в корзину: {selected.name} — {quantity}\\n\\n"
+                + basket_text(database.get_basket(user_id)),
+                reply_markup=keyboard(),
+            )
+            return
+
         if context.user_data.pop("awaiting_search", False):
             address = database.get_address(user_id) or ""
             if not catalog.is_connected:
@@ -280,11 +323,20 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             if not products:
                 await message.reply_text("По этому запросу товары не найдены.")
                 return
-            lines = []
-            for product in products[:10]:
-                suffix = f" (вместо {product.old_price} ₽)" if product.old_price else ""
-                lines.append(f"{product.name}\n{product.provider}: {product.price} ₽{suffix}")
-            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
+            products = products[:10]
+            context.user_data["search_results"] = products
+            lines = ["Найдены товары. Чтобы добавить товар в корзину, отправьте его номер:"]
+            for index, product in enumerate(products, start=1):
+                suffix = (
+                    f" (старая цена {product.old_price} {product.currency})"
+                    if product.old_price is not None else ""
+                )
+                lines.append(
+                    f"{index}. {product.name}\\n"
+                    f"{product.provider}: {product.price} {product.currency}{suffix}"
+                )
+            context.user_data["awaiting_product_selection"] = True
+            await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
             return
 
         await message.reply_text("Выберите раздел с помощью кнопок меню или отправьте /help.")
