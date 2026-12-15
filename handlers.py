@@ -1,5 +1,7 @@
 """Telegram conversation handlers."""
 import logging
+import re
+from decimal import Decimal, InvalidOperation
 
 from telegram import ReplyKeyboardMarkup, Update
 from telegram.ext import ContextTypes
@@ -11,7 +13,9 @@ logger = logging.getLogger(__name__)
 
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
-    ["Найти товар", "Сравнить корзину"],
+    ["Найти товар", "Корзина"],
+    ["Добавить в корзину", "Удалить из корзины"],
+    ["Очистить корзину", "Сравнить корзину"],
     ["Избранное", "Отслеживание цены"],
     ["Изменить адрес"],
 ]
@@ -19,6 +23,23 @@ MENU = [
 
 def keyboard():
     return ReplyKeyboardMarkup(MENU, resize_keyboard=True)
+
+
+def normalize_product_key(name: str) -> str:
+    return re.sub(r"\s+", " ", name.strip()).casefold()
+
+
+def basket_text(items: list[dict]) -> str:
+    if not items:
+        return "Корзина пока пуста."
+    lines = ["Текущая корзина:"]
+    for index, item in enumerate(items, start=1):
+        lines.append(f"{index}. {item['product_key']} — {item['quantity']} шт.")
+    lines.append(
+        "\nТовары добавлены вручную. Для сравнения между магазинами "
+        "потребуется сопоставление одинаковых товаров по бренду и объёму."
+    )
+    return "\n".join(lines)
 
 
 def services_unavailable_text() -> str:
@@ -50,7 +71,7 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
     async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text(
             "Укажите адрес доставки, затем выберите раздел в меню. "
-            "Сейчас источники товарных каталогов ещё не подключены."
+            "Корзину можно наполнять вручную. Каталоги магазинов ещё не подключены."
         )
 
     async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -72,14 +93,69 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             database.save_address(user_id, text)
             context.user_data["awaiting_address"] = False
             await message.reply_text(
-                f"Адрес сохранён: {text}\n\nВыберите раздел. "
-                "Доступность доставки будет проверяться после подключения источников.",
+                f"Адрес сохранён: {text}\n\nВыберите раздел.",
                 reply_markup=keyboard(),
             )
             return
 
-        address = database.get_address(user_id)
+        if text == "Корзина":
+            await message.reply_text(basket_text(database.get_basket(user_id)))
+            return
+
+        if text == "Добавить в корзину":
+            context.user_data["awaiting_basket_add"] = True
+            await message.reply_text(
+                "Введите товар и количество через вертикальную черту.\n"
+                "Например: Молоко 3,2% 1 л | 2"
+            )
+            return
+
+        if context.user_data.pop("awaiting_basket_add", False):
+            parts = text.rsplit("|", 1)
+            if len(parts) != 2 or not parts[0].strip():
+                context.user_data["awaiting_basket_add"] = True
+                await message.reply_text("Формат: название товара | количество. Например: Молоко 1 л | 2")
+                return
+            try:
+                quantity = Decimal(parts[1].strip())
+                if not quantity.is_finite() or quantity <= 0 or quantity > 999:
+                    raise InvalidOperation
+            except (InvalidOperation, ValueError):
+                context.user_data["awaiting_basket_add"] = True
+                await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
+                return
+            product_key = normalize_product_key(parts[0])
+            database.add_basket_item(user_id, product_key, str(quantity))
+            await message.reply_text(
+                f"Добавлено: {parts[0].strip()} — {quantity} шт.\n\n"
+                + basket_text(database.get_basket(user_id))
+            )
+            return
+
+        if text == "Удалить из корзины":
+            if not database.get_basket(user_id):
+                await message.reply_text("Корзина уже пуста.")
+                return
+            context.user_data["awaiting_basket_remove"] = True
+            await message.reply_text("Введите название товара так, как оно отображается в корзине.")
+            return
+
+        if context.user_data.pop("awaiting_basket_remove", False):
+            product_key = normalize_product_key(text)
+            if database.remove_basket_item(user_id, product_key):
+                await message.reply_text("Позиция удалена.\n\n" + basket_text(database.get_basket(user_id)))
+            else:
+                context.user_data["awaiting_basket_remove"] = True
+                await message.reply_text("Такой позиции нет. Проверьте название в разделе «Корзина».")
+            return
+
+        if text == "Очистить корзину":
+            database.clear_basket(user_id)
+            await message.reply_text("Корзина очищена.")
+            return
+
         if text in {"Лучшие скидки", "Лучшие цены", "Найти товар", "Сравнить корзину", "Избранное", "Отслеживание цены"}:
+            address = database.get_address(user_id)
             if not address:
                 context.user_data["awaiting_address"] = True
                 await message.reply_text("Сначала укажите адрес доставки: город, улица и номер дома.")
@@ -90,8 +166,8 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 return
             if text == "Сравнить корзину":
                 await message.reply_text(
-                    "Сравнение корзины будет доступно после подключения каталогов. "
-                    "Сейчас цены не загружаются."
+                    "Сравнение цен пока недоступно: каталоги магазинов не подключены.\n\n"
+                    + basket_text(database.get_basket(user_id))
                 )
                 return
             if text == "Избранное":
@@ -104,10 +180,11 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
             return
 
         if context.user_data.pop("awaiting_search", False):
+            address = database.get_address(user_id) or ""
             if not catalog.is_connected:
                 await message.reply_text(services_unavailable_text())
                 return
-            products = await catalog.search(text, address or "")
+            products = await catalog.search(text, address)
             if not products:
                 await message.reply_text("По этому запросу товары не найдены.")
                 return
