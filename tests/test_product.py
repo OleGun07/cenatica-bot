@@ -1,7 +1,8 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from catalog import best_discounts, best_prices, savings_amount
+from catalog import best_discounts, best_prices, is_fresh, savings_amount
 from providers.base import Availability, DiscountKind, Product
 
 
@@ -27,6 +28,38 @@ class CatalogRankingTests(unittest.TestCase):
             [p.name for p in best_prices(products, "Main street")],
             ["Cheap", "Expensive"],
         )
+
+    def test_stale_offer_is_excluded_from_best_prices(self):
+        old = self.offer(
+            "Old offer", "1",
+            observed_at=datetime.now(timezone.utc) - timedelta(hours=25),
+        )
+        fresh = self.offer("Fresh offer", "10")
+        self.assertEqual(
+            [p.name for p in best_prices([old, fresh], "Main street")],
+            ["Fresh offer"],
+        )
+
+    def test_offer_at_freshness_boundary_is_accepted(self):
+        now = datetime.now(timezone.utc)
+        product = self.offer(
+            "Boundary offer", "10",
+            observed_at=now - timedelta(hours=24),
+        )
+        self.assertTrue(is_fresh(product, now=now))
+
+    def test_future_dated_offer_is_rejected(self):
+        now = datetime.now(timezone.utc)
+        product = self.offer(
+            "Future offer", "10",
+            observed_at=now + timedelta(minutes=1),
+        )
+        self.assertFalse(is_fresh(product, now=now))
+
+    def test_naive_comparison_time_is_rejected(self):
+        product = self.offer("Offer", "10")
+        with self.assertRaises(ValueError):
+            is_fresh(product, now=datetime(2026, 1, 1))
 
     def test_discount_requires_explicit_public_sale_classification(self):
         products = [
