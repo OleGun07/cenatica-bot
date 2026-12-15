@@ -80,6 +80,11 @@ class Catalog:
         products = await self._collect(query, address)
         return best_prices(products, address)
 
+    async def offers(self, address: str) -> list[Product]:
+        """Collect all verified in-stock offers for an address."""
+        products = await self._collect("", address)
+        return best_prices(products, address)
+
     async def best_prices(self, address: str) -> list[Product]:
         return best_prices(await self._collect("", address), address)
 
