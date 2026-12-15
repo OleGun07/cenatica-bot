@@ -44,6 +44,7 @@ class Database:
                         telegram_id INTEGER NOT NULL,
                         product_query TEXT NOT NULL,
                         target_price REAL,
+                        target_price_decimal TEXT,
                         is_active INTEGER NOT NULL DEFAULT 1,
                         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         FOREIGN KEY(telegram_id) REFERENCES users(telegram_id) ON DELETE CASCADE
@@ -112,6 +113,7 @@ class Database:
                     ("provider", "TEXT"),
                     ("external_id", "TEXT"),
                     ("address", "TEXT"),
+                    ("target_price_decimal", "TEXT"),
                 ):
                     if column not in tracking_columns:
                         connection.execute(
@@ -378,17 +380,19 @@ class Database:
             with connection:
                 cursor = connection.execute(
                     """
-                    INSERT INTO price_tracking (telegram_id, product_query, target_price)
-                    VALUES (?, ?, ?)
+                    INSERT INTO price_tracking
+                    (telegram_id, product_query, target_price, target_price_decimal)
+                    VALUES (?, ?, ?, ?)
                     """,
-                    (telegram_id, product_query, str(target_price) if target_price is not None else None),
+                    (telegram_id, product_query, float(target_price) if target_price is not None else None,
+                     str(target_price) if target_price is not None else None),
                 )
                 return int(cursor.lastrowid)
 
     def get_price_tracking(self, telegram_id: int, *, active_only: bool = True) -> list[dict]:
         """List a user's price rules, newest first."""
         query = """
-            SELECT id, product_query, target_price, is_active, created_at
+            SELECT id, product_query, target_price, target_price_decimal, is_active, created_at
             FROM price_tracking WHERE telegram_id = ?
         """
         if active_only:
@@ -399,7 +403,7 @@ class Database:
         return [
             {
                 **dict(row),
-                "target_price": Decimal(str(row["target_price"])) if row["target_price"] is not None else None,
+                "target_price": Decimal(row["target_price_decimal"]) if row["target_price_decimal"] is not None else Decimal(str(row["target_price"])) if row["target_price"] is not None else None,
                 "is_active": bool(row["is_active"]),
             }
             for row in rows
@@ -421,10 +425,10 @@ class Database:
                 cursor = connection.execute(
                     """
                     INSERT INTO price_tracking
-                    (telegram_id, product_query, target_price, provider, external_id, address)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    (telegram_id, product_query, target_price, target_price_decimal, provider, external_id, address)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (telegram_id, values[0], str(target_price), values[1], values[2], values[3]),
+                    (telegram_id, values[0], float(target_price), str(target_price), values[1], values[2], values[3]),
                 )
                 return int(cursor.lastrowid)
 
@@ -433,7 +437,7 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 """
-                SELECT id, product_query, target_price, provider, external_id, address
+                SELECT id, product_query, target_price, target_price_decimal, provider, external_id, address
                 FROM price_tracking
                 WHERE telegram_id = ? AND is_active = 1
                   AND provider IS NOT NULL AND external_id IS NOT NULL AND address IS NOT NULL
@@ -453,7 +457,7 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 """
-                SELECT id, telegram_id, product_query, target_price,
+                SELECT id, telegram_id, product_query, target_price, target_price_decimal,
                        provider, external_id, address
                 FROM price_tracking
                 WHERE is_active = 1 AND provider = ? AND external_id = ?
@@ -467,34 +471,36 @@ class Database:
             for row in rows
         ]
 
-    def queue_price_alert(
-        self, telegram_id: int, tracking_id: int, observation_id: int
-    ) -> int | None:
-        """Queue one alert only when rule ownership and exact offer binding match.
-
-        Returns the delivery ID, or None when the rule/observation do not match
-        or this observation was already queued for the rule.
-        """
+    def queue_price_alert(self, telegram_id: int, tracking_id: int, observation_id: int) -> int | None:
+        """Queue only an owned, exact-match, in-stock observation at/below target."""
         with closing(self.connect()) as connection:
             with connection:
-                cursor = connection.execute(
+                row = connection.execute(
                     """
-                    INSERT OR IGNORE INTO price_alert_deliveries
-                    (tracking_id, observation_id)
-                    SELECT r.id, o.id
+                    SELECT r.target_price, r.target_price_decimal, o.price, o.availability
                     FROM price_tracking AS r
                     JOIN price_observations AS o
-                      ON o.provider = r.provider
-                     AND o.external_id = r.external_id
+                      ON o.provider = r.provider AND o.external_id = r.external_id
                      AND o.address = r.address
-                    WHERE r.id = ? AND r.telegram_id = ? AND r.is_active = 1
-                      AND o.id = ?
-                    """,
-                    (tracking_id, telegram_id, observation_id),
-                )
-                if cursor.rowcount == 0:
+                    WHERE r.id = ? AND r.telegram_id = ? AND r.is_active = 1 AND o.id = ?
+                    """, (tracking_id, telegram_id, observation_id),
+                ).fetchone()
+                if row is None or row["availability"] != "in_stock":
                     return None
-                return int(cursor.lastrowid)
+                raw_target = row["target_price_decimal"] if row["target_price_decimal"] is not None else row["target_price"]
+                if raw_target is None:
+                    return None
+                try:
+                    target, price = Decimal(str(raw_target)), Decimal(row["price"])
+                except (ArithmeticError, TypeError, ValueError):
+                    return None
+                if not target.is_finite() or target <= 0 or not price.is_finite() or price > target:
+                    return None
+                cursor = connection.execute(
+                    "INSERT OR IGNORE INTO price_alert_deliveries (tracking_id, observation_id) VALUES (?, ?)",
+                    (tracking_id, observation_id),
+                )
+                return int(cursor.lastrowid) if cursor.rowcount else None
 
     def get_price_alert_user_ids(self) -> list[int]:
         """List users with pending price-alert deliveries."""
@@ -516,7 +522,7 @@ class Database:
             rows = connection.execute(
                 """
                 SELECT d.id AS delivery_id, d.tracking_id, d.observation_id,
-                       r.product_query, r.target_price, r.provider, r.external_id,
+                       r.product_query, r.target_price, r.target_price_decimal, r.provider, r.external_id,
                        r.address, o.price, o.old_price, o.currency, o.observed_at
                 FROM price_alert_deliveries AS d
                 JOIN price_tracking AS r ON r.id = d.tracking_id
@@ -529,7 +535,7 @@ class Database:
         return [
             {
                 **dict(row),
-                "target_price": Decimal(str(row["target_price"])),
+                "target_price": Decimal(row["target_price_decimal"]) if row["target_price_decimal"] is not None else Decimal(str(row["target_price"])),
                 "price": Decimal(row["price"]),
                 "old_price": Decimal(row["old_price"]) if row["old_price"] is not None else None,
             }
