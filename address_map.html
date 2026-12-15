@@ -92,7 +92,7 @@ function loadLeaflet(){
 }
 async function showMap(lat,lon){
   await loadLeaflet();mapCard.style.display='block';
-  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>choosePoint(e.latlng.lat,e.latlng.lng));}
+  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);map.attributionControl.setPrefix(false);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>choosePoint(e.latlng.lat,e.latlng.lng));}
   else map.setView([lat,lon],17);
   setTimeout(()=>map.invalidateSize(),120);
   if(!marker)marker=L.marker([lat,lon],{draggable:true}).addTo(map);marker.setLatLng([lat,lon]);
