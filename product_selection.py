@@ -9,6 +9,6 @@ def selected_product_key(provider: str, external_id: str) -> str:
     if not provider or not external_id:
         raise ValueError("provider and external_id must not be empty")
     digest = hashlib.sha256(
-        f"{provider.casefold()}\\0{external_id}".encode("utf-8")
+        f"{provider.casefold()}\0{external_id}".encode("utf-8")
     ).hexdigest()
     return f"sku:{digest}"
