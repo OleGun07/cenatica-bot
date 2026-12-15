@@ -142,8 +142,8 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
                 return
             try:
                 export = await shopoclick.get_export()
-                matches = search_city_prices(export, text, limit=10)
-                matches = filter_fresh_city_prices(matches)
+                matches = search_city_prices(export, text, limit=1000)
+                matches = filter_fresh_city_prices(matches)[:10]
             except Exception:
                 logger.exception("Could not load Shopoclick city-price feed")
                 await message.reply_text("Не удалось загрузить городской каталог. Попробуйте позже.")
