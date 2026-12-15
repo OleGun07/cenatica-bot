@@ -220,7 +220,8 @@ class Database:
                     """,
                     (telegram_id, product_key, product_name),
                 )
-                if cursor.rowcount == 0 and product_name:
+                inserted = cursor.rowcount > 0
+                if not inserted and product_name:
                     connection.execute(
                         """
                         UPDATE favorites SET product_name = ?
@@ -228,7 +229,7 @@ class Database:
                         """,
                         (product_name, telegram_id, product_key),
                     )
-        return cursor.rowcount > 0
+        return inserted
 
     def get_favorites(self, telegram_id: int) -> list[dict]:
         with closing(self.connect()) as connection:
