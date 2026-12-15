@@ -32,6 +32,47 @@ class DatabaseTests(unittest.TestCase):
         self.database.save_address(456, "Москва, Петровка, 1")
         self.assertEqual(self.database.get_address(456), "Москва, Петровка, 1")
 
+    def test_product_identity_mapping_can_be_saved_and_resolved(self):
+        self.database.register_product_identity(
+            "Shop A", "sku-100", "milk-brand-a-1l"
+        )
+        self.assertEqual(
+            self.database.resolve_product_identity("Shop A", "sku-100"),
+            "milk-brand-a-1l",
+        )
+
+    def test_same_canonical_product_can_map_to_multiple_provider_skus(self):
+        self.database.register_product_identity("Shop A", "sku-100", "milk-1l")
+        self.database.register_product_identity("Shop B", "sku-200", "milk-1l")
+        self.assertEqual(
+            self.database.resolve_product_identity("Shop B", "sku-200"),
+            "milk-1l",
+        )
+
+    def test_unknown_product_identity_returns_none(self):
+        self.assertIsNone(
+            self.database.resolve_product_identity("Shop A", "unknown")
+        )
+
+    def test_conflicting_product_identity_mapping_is_rejected(self):
+        self.database.register_product_identity("Shop A", "sku-100", "milk-1l")
+        with self.assertRaises(ValueError):
+            self.database.register_product_identity(
+                "Shop A", "sku-100", "different-product"
+            )
+
+    def test_blank_product_identity_values_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.database.register_product_identity("Shop A", "sku-100", " ")
+
+    def test_product_identity_mapping_survives_database_reinitialization(self):
+        self.database.register_product_identity("Shop A", "sku-100", "milk-1l")
+        self.database.initialize()
+        self.assertEqual(
+            self.database.resolve_product_identity("Shop A", "sku-100"),
+            "milk-1l",
+        )
+
     def test_basket_item_can_be_added_and_read(self):
         self.database.add_basket_item(123, "milk_1l", "2")
         self.assertEqual(
