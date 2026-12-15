@@ -1,5 +1,6 @@
 
 import os
+import json
 import logging
 import asyncio
 import urllib.request
@@ -32,9 +33,11 @@ WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 RENDER_URL = os.getenv("RENDER_EXTERNAL_URL")
 PORT = int(os.getenv("PORT", "10000"))
 
+SAMOKAT_MCP_URL = "https://ai.samokat.ru/mcp"
+
 
 # --------------------------------------------------
-# ВРЕМЕННЫЕ ТЕСТОВЫЕ ДАННЫЕ
+# ВРЕМЕННЫЕ ДЕМО-ДАННЫЕ
 # --------------------------------------------------
 
 DEALS = [
@@ -72,8 +75,8 @@ def format_deal(deal):
     saving = deal["old_price"] - deal["price"]
 
     return (
-        f"🛒 {deal['name']}\n"
-        f"🏪 {deal['store']}\n"
+        f"Товар: {deal['name']}\n"
+        f"Магазин: {deal['store']}\n"
         f"Цена: {deal['price']} ₽\n"
         f"Старая цена: {deal['old_price']} ₽\n"
         f"Скидка: {discount}%\n"
@@ -111,7 +114,7 @@ async def show_menu(message, context):
 
 
 # --------------------------------------------------
-# КОМАНДА /START
+# КОМАНДА START
 # --------------------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -120,8 +123,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Привет! Я Ценатика.\n\n"
         "Помогаю находить скидки и сравнивать цены.\n\n"
-        "Для начала укажи адрес доставки.\n"
-        "Напиши город, улицу и номер дома.\n\n"
+        "Укажи город, улицу и номер дома.\n"
         "Например: Москва, Тверская улица, дом 10"
     )
 
@@ -141,8 +143,7 @@ async def receive_address(
 
     if len(address) < 8:
         await update.message.reply_text(
-            "Адрес слишком короткий. "
-            "Укажи город, улицу и номер дома."
+            "Адрес слишком короткий. Укажи город, улицу и дом."
         )
         return
 
@@ -186,14 +187,13 @@ async def handle_buttons(
 
 
 # --------------------------------------------------
-# ПАРСЕР HTML
+# HTML-ПАРСЕР
 # --------------------------------------------------
 
 class SiteHTMLParser(HTMLParser):
 
     def __init__(self):
         super().__init__()
-
         self.title = ""
         self.in_title = False
         self.scripts = []
@@ -217,7 +217,7 @@ class SiteHTMLParser(HTMLParser):
 
 
 # --------------------------------------------------
-# УНИВЕРСАЛЬНАЯ ПРОВЕРКА САЙТА
+# ИЗУЧЕНИЕ САЙТА
 # --------------------------------------------------
 
 def inspect_site(url, site_name):
@@ -257,13 +257,13 @@ def inspect_site(url, site_name):
         ]
 
         lines = [
-            f"Результат изучения сайта: {site_name}",
-            f"HTTP-статус: {status}",
+            f"Сайт: {site_name}",
+            f"HTTP: {status}",
             f"Размер HTML: {len(html)} символов",
             f"Конечный адрес: {final_url}",
-            f"Заголовок страницы: {parser.title.strip() or 'Не найден'}",
+            f"Заголовок: {parser.title.strip() or 'Не найден'}",
             "",
-            "Упоминания ключевых слов:",
+            "Ключевые слова:",
         ]
 
         for word in keywords:
@@ -271,27 +271,18 @@ def inspect_site(url, site_name):
                 f"{word}: {lower_html.count(word)}"
             )
 
-        lines.extend([
-            "",
-            f"Найдено JavaScript-файлов: {len(parser.scripts)}",
-            "Первые JavaScript-файлы:",
-        ])
+        lines.append("")
+        lines.append(
+            f"JavaScript-файлов: {len(parser.scripts)}"
+        )
 
-        if parser.scripts:
-            for script in parser.scripts[:12]:
-                lines.append(
-                    urljoin(final_url, script)
-                )
-        else:
-            lines.append("Не найдены.")
+        for script in parser.scripts[:10]:
+            lines.append(urljoin(final_url, script))
 
         return "\n".join(lines)
 
     except urllib.error.HTTPError as error:
-        return (
-            f"Сайт {site_name} ответил ошибкой HTTP: "
-            f"{error.code}"
-        )
+        return f"{site_name}: HTTP {error.code}"
 
     except Exception as error:
         logging.warning(
@@ -299,11 +290,7 @@ def inspect_site(url, site_name):
             site_name,
             error,
         )
-
-        return (
-            f"Не удалось проверить сайт {site_name}.\n"
-            f"Тип ошибки: {type(error).__name__}"
-        )
+        return f"{site_name}: ошибка {type(error).__name__}"
 
 
 # --------------------------------------------------
@@ -311,37 +298,10 @@ def inspect_site(url, site_name):
 # --------------------------------------------------
 
 def check_lavka_site():
-    url = "https://lavka.yandex.ru/"
-
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0"},
+    return inspect_site(
+        "https://lavka.yandex.ru/",
+        "Яндекс Лавка",
     )
-
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            html = response.read(500000).decode(
-                "utf-8",
-                errors="ignore",
-            )
-
-            return (
-                "Результат проверки Яндекс Лавки\n"
-                f"HTTP-статус: {response.status}\n"
-                f"Конечный адрес: {response.geturl()}\n"
-                f"Получено символов HTML: {len(html)}"
-            )
-
-    except urllib.error.HTTPError as error:
-        return f"Яндекс Лавка ответила ошибкой HTTP: {error.code}"
-
-    except Exception as error:
-        logging.warning("Ошибка проверки Лавки: %s", error)
-
-        return (
-            "Не удалось подключиться к Яндекс Лавке.\n"
-            f"Тип ошибки: {type(error).__name__}"
-        )
 
 
 async def check_lavka(
@@ -349,16 +309,16 @@ async def check_lavka(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     await update.message.reply_text(
-        "Проверяю доступность сайта Яндекс Лавки..."
+        "Проверяю Яндекс Лавку..."
     )
 
     result = await asyncio.to_thread(check_lavka_site)
 
-    await update.message.reply_text(result)
+    await update.message.reply_text(result[:3500])
 
 
 # --------------------------------------------------
-# ИЗУЧЕНИЕ HTML ЯНДЕКС ЛАВКИ
+# ИЗУЧЕНИЕ ЯНДЕКС ЛАВКИ
 # --------------------------------------------------
 
 async def inspect_lavka(
@@ -366,7 +326,7 @@ async def inspect_lavka(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     await update.message.reply_text(
-        "Изучаю HTML-страницу Яндекс Лавки..."
+        "Изучаю HTML Яндекс Лавки..."
     )
 
     result = await asyncio.to_thread(
@@ -375,10 +335,8 @@ async def inspect_lavka(
         "Яндекс Лавка",
     )
 
-    for start_index in range(0, len(result), 3500):
-        await update.message.reply_text(
-            result[start_index:start_index + 3500]
-        )
+    for index in range(0, len(result), 3500):
+        await update.message.reply_text(result[index:index + 3500])
 
 
 # --------------------------------------------------
@@ -399,10 +357,92 @@ async def check_samokat(
         "Самокат",
     )
 
-    for start_index in range(0, len(result), 3500):
-        await update.message.reply_text(
-            result[start_index:start_index + 3500]
+    for index in range(0, len(result), 3500):
+        await update.message.reply_text(result[index:index + 3500])
+
+
+# --------------------------------------------------
+# ПРОВЕРКА MCP САМОКАТА
+# --------------------------------------------------
+
+def check_samokat_mcp():
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {
+                "name": "cenatica-test",
+                "version": "1.0.0",
+            },
+        },
+    }
+
+    request = urllib.request.Request(
+        SAMOKAT_MCP_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "User-Agent": "Cenatica/1.0",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            body = response.read(12000).decode(
+                "utf-8",
+                errors="replace",
+            )
+
+            return (
+                "Ответ MCP-сервера Самоката\n"
+                f"HTTP: {response.status}\n"
+                f"Content-Type: {response.headers.get('Content-Type')}\n\n"
+                f"Ответ сервера:\n{body[:5000]}"
+            )
+
+    except urllib.error.HTTPError as error:
+        body = error.read(8000).decode(
+            "utf-8",
+            errors="replace",
         )
+
+        return (
+            "MCP-сервер ответил HTTP-ошибкой.\n"
+            f"HTTP: {error.code}\n"
+            f"Заголовок WWW-Authenticate: "
+            f"{error.headers.get('WWW-Authenticate')}\n\n"
+            f"Ответ сервера:\n{body[:3000]}"
+        )
+
+    except Exception as error:
+        logging.warning(
+            "Ошибка проверки MCP Самоката: %s",
+            error,
+        )
+
+        return (
+            "Не удалось проверить MCP-сервер.\n"
+            f"Тип ошибки: {type(error).__name__}"
+        )
+
+
+async def checksamokatmcp(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await update.message.reply_text(
+        "Проверяю официальный MCP-интерфейс Самоката..."
+    )
+
+    result = await asyncio.to_thread(check_samokat_mcp)
+
+    for index in range(0, len(result), 3500):
+        await update.message.reply_text(result[index:index + 3500])
 
 
 # --------------------------------------------------
@@ -427,8 +467,9 @@ def main():
     app.add_handler(CommandHandler("checklavka", check_lavka))
     app.add_handler(CommandHandler("inspectlavka", inspect_lavka))
     app.add_handler(CommandHandler("checksamokat", check_samokat))
+    app.add_handler(CommandHandler("checksamokatmcp", checksamokatmcp))
 
-    # Текстовые сообщения и адрес
+    # Адрес
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -451,7 +492,7 @@ def main():
         )
     )
 
-    # Webhook для Render
+    # Webhook Render
     app.run_webhook(
         listen="0.0.0.0",
         port=PORT,
