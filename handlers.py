@@ -300,10 +300,16 @@ def setup_handlers(application, database: Database, catalog: Catalog) -> None:
                 context.user_data["awaiting_product_quantity"] = True
                 await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
                 return
-            canonical_id = selected_product_key(selected.provider, selected.external_id)
-            database.register_product_identity(
-                selected.provider, selected.external_id, canonical_id
+            canonical_id = database.resolve_product_identity(
+                selected.provider, selected.external_id
             )
+            if canonical_id is None:
+                canonical_id = selected_product_key(
+                    selected.provider, selected.external_id
+                )
+                database.register_product_identity(
+                    selected.provider, selected.external_id, canonical_id
+                )
             database.add_basket_item(user_id, canonical_id, str(quantity))
             context.user_data.pop("selected_product", None)
             context.user_data.pop("search_results", None)
