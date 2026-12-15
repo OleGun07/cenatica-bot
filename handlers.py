@@ -420,6 +420,7 @@ def setup_handlers(application, database: Database, catalog: Catalog, shopoclick
             if not address or len(address) > 500 or not (-90 <= latitude <= 90) or not (-180 <= longitude <= 180):
                 raise ValueError("invalid address data")
             database.save_address(user["id"], address, latitude, longitude)
+            context.user_data.pop("awaiting_address", None)
             await message.reply_text(f"Адрес сохранён: {address}\nКоординаты записаны. Выберите раздел.", reply_markup=keyboard())
         except (ValueError, TypeError, KeyError, json.JSONDecodeError):
             await message.reply_text("Не удалось подтвердить адрес. Откройте карту из меню и повторите выбор.")
