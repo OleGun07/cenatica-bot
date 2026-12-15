@@ -1,6 +1,7 @@
 """Cenatica Telegram bot and HTTP webhook entry point."""
 import asyncio
 import logging
+import os
 
 import aiohttp
 
@@ -139,60 +140,136 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
         return f"{locality}, {street}, {house}" if house else f"{locality}, {street}"
 
     async def suggest_address(request: web.Request) -> web.Response:
-        nonlocal last_geocode_request
         query = request.query.get("q", "").strip()
         if len(query) < 3 or len(query) > 120:
             raise web.HTTPBadRequest(text="Invalid suggestion query")
-
-        # Share Nominatim's one-request-per-second limit with search and reverse geocoding.
-        async with geocode_lock:
-            delay = 1.1 - (asyncio.get_running_loop().time() - last_geocode_request)
-            if delay > 0:
-                await asyncio.sleep(delay)
-            last_geocode_request = asyncio.get_running_loop().time()
-            timeout = aiohttp.ClientTimeout(total=12)
-            try:
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(
-                        "https://nominatim.openstreetmap.org/search",
-                        params={
-                            "format": "jsonv2",
-                            "addressdetails": "1",
-                            "limit": "7",
-                            "q": query,
-                        },
-                        headers={
-                            "User-Agent": "CenaticaBot/1.0 (https://github.com/OleGun07/cenatica-bot)",
-                            "Accept-Language": "ru",
-                        },
-                    ) as response:
-                        if response.status != 200:
-                            logger.warning("Address suggestions provider returned HTTP %s", response.status)
-                            raise web.HTTPBadGateway(text="Address suggestion provider is unavailable")
-                        payload = await response.json()
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
-                logger.warning("Address suggestions provider request failed")
-                raise web.HTTPBadGateway(text="Address suggestion provider is unavailable") from None
+        api_key = os.getenv("DADATA_API_KEY", "").strip()
+        if not api_key:
+            logger.error("DADATA_API_KEY is not configured")
+            raise web.HTTPServiceUnavailable(text="Address suggestions are not configured")
+        timeout = aiohttp.ClientTimeout(total=7)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address",
+                    json={"query": query, "count": 5, "language": "ru", "locations": [{"country": "Россия"}]},
+                    headers={
+                        "Authorization": f"Token {api_key}",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                ) as response:
+                    if response.status != 200:
+                        logger.warning("DaData suggestions returned HTTP %s", response.status)
+                        raise web.HTTPBadGateway(text="Address suggestions are temporarily unavailable")
+                    payload = await response.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            logger.warning("DaData address suggestion request failed")
+            raise web.HTTPBadGateway(text="Address suggestions are temporarily unavailable") from None
 
         suggestions = []
         seen = set()
-        for item in payload:
-            try:
-                latitude = float(item["lat"])
-                longitude = float(item["lon"])
-                display_name = format_delivery_address(item)
-            except (KeyError, TypeError, ValueError):
+        for item in payload.get("suggestions", []):
+            data = item.get("data") or {}
+            locality = data.get("city") or data.get("settlement") or data.get("region")
+            street = data.get("street")
+            house = data.get("house")
+            if not (locality and street):
                 continue
-            if display_name and display_name.casefold() not in seen:
-                seen.add(display_name.casefold())
-                suggestions.append({
-                    "display_name": display_name,
-                    "lat": latitude,
-                    "lon": longitude,
-                })
+            street_type = data.get("street_type_full") or data.get("street_type") or ""
+            street_label = f"{street_type} {street}".strip()
+            house_label = ""
+            if house:
+                house_type = data.get("house_type_full") or data.get("house_type") or "дом"
+                house_label = f", {house_type} {house}"
+            label = f"{locality}, {street_label}{house_label}"
+            key = label.casefold()
+            unrestricted_value = item.get("unrestricted_value") or item.get("value")
+            if not unrestricted_value or key in seen:
+                continue
+            seen.add(key)
+            suggestions.append({
+                "display_name": label,
+                "unrestricted_value": unrestricted_value,
+            })
             if len(suggestions) >= 5:
                 break
         return web.json_response(suggestions)
+
+    async def select_address(request: web.Request) -> web.Response:
+        api_key = os.getenv("DADATA_API_KEY", "").strip()
+        if not api_key:
+            raise web.HTTPServiceUnavailable(text="Address selection is not configured")
+        try:
+            payload = await request.json()
+            unrestricted_value = str(payload.get("unrestricted_value", "")).strip()
+        except (ValueError, TypeError, AttributeError):
+            raise web.HTTPBadRequest(text="Invalid selected address") from None
+        if not unrestricted_value or len(unrestricted_value) > 300:
+            raise web.HTTPBadRequest(text="Invalid selected address")
+
+        timeout = aiohttp.ClientTimeout(total=7)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address",
+                    json={"query": unrestricted_value, "count": 1, "language": "ru"},
+                    headers={
+                        "Authorization": f"Token {api_key}",
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                ) as response:
+                    if response.status != 200:
+                        logger.warning("DaData selected-address lookup returned HTTP %s", response.status)
+                        raise web.HTTPBadGateway(text="Could not verify the selected address")
+                    result = await response.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            logger.warning("DaData selected-address lookup failed")
+            raise web.HTTPBadGateway(text="Could not verify the selected address") from None
+
+        items = result.get("suggestions") or []
+        if not items:
+            raise web.HTTPNotFound(text="Selected address was not found")
+        item = items[0]
+        data = item.get("data") or {}
+        try:
+            latitude = float(data["geo_lat"])
+            longitude = float(data["geo_lon"])
+        except (KeyError, TypeError, ValueError):
+            # Some addresses do not have DaData coordinates. Use a single,
+            # user-selected geocoding lookup rather than autocomplete via Nominatim.
+            selected_text = item.get("unrestricted_value") or unrestricted_value
+            async with geocode_lock:
+                delay = 1.1 - (asyncio.get_running_loop().time() - last_geocode_request)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                last_geocode_request = asyncio.get_running_loop().time()
+                try:
+                    async with aiohttp.ClientSession(timeout=timeout) as session:
+                        async with session.get(
+                            "https://nominatim.openstreetmap.org/search",
+                            params={"format": "jsonv2", "addressdetails": "1", "limit": "1", "q": selected_text},
+                            headers={
+                                "User-Agent": "CenaticaBot/1.0 (https://github.com/OleGun07/cenatica-bot)",
+                                "Accept-Language": "ru",
+                            },
+                        ) as response:
+                            if response.status != 200:
+                                raise web.HTTPBadGateway(text="Could not locate the selected address on the map")
+                            matches = await response.json()
+                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+                    raise web.HTTPBadGateway(text="Could not locate the selected address on the map") from None
+            if not matches:
+                raise web.HTTPNotFound(text="Coordinates for this address were not found")
+            latitude, longitude = float(matches[0]["lat"]), float(matches[0]["lon"])
+
+        value = item.get("value") or unrestricted_value
+        return web.json_response({
+            "display_name": value,
+            "lat": latitude,
+            "lon": longitude,
+        })
 
     async def geocode(request: web.Request) -> web.Response:
         nonlocal last_geocode_request
@@ -346,6 +423,7 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
 
     web_app.router.add_get("/health", health)
     web_app.router.add_get("/geocode/suggest", suggest_address)
+    web_app.router.add_post("/geocode/select", select_address)
     web_app.router.add_get("/geocode/{kind:search|reverse}", geocode)
     web_app.router.add_get("/address", address_page)
     web_app.router.add_post("/address/confirm", confirm_address)
