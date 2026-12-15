@@ -44,6 +44,14 @@ class DatabaseTests(unittest.TestCase):
         self.database.add_basket_item(123, "milk_1l", "3")
         self.assertEqual(self.database.get_basket(123)[0]["quantity"], "3")
 
+    def test_quantity_can_be_updated_for_existing_item(self):
+        self.database.add_basket_item(123, "milk_1l", "1")
+        self.assertTrue(self.database.update_basket_quantity(123, "milk_1l", "2.5"))
+        self.assertEqual(self.database.get_basket(123)[0]["quantity"], "2.5")
+
+    def test_quantity_update_returns_false_for_missing_item(self):
+        self.assertFalse(self.database.update_basket_quantity(123, "missing", "2"))
+
     def test_basket_items_are_isolated_by_user(self):
         self.database.add_basket_item(123, "milk_1l")
         self.assertEqual(self.database.get_basket(456), [])
