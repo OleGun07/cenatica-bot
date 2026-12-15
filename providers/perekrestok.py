@@ -88,11 +88,12 @@ def parse_product(
     old_price = _optional_price(item, fields["old_price"], price_unit)
     raw_kind = item.get(fields["discount_kind"])
     try:
-        kind = DiscountKind(str(raw_kind)) if raw_kind else (
-            DiscountKind.SALE if old_price is not None else DiscountKind.NONE
-        )
+        kind = DiscountKind(str(raw_kind)) if raw_kind else DiscountKind.NONE
     except ValueError:
         kind = DiscountKind.NONE
+
+    if not address.strip():
+        raise PerekrestokPayloadError("address must not be empty for an address-based offer")
 
     timestamp = observed_at or datetime.now(timezone.utc)
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
