@@ -116,14 +116,14 @@ async function resolveManualPoint(lat,lon){
   }
 }
 function choosePoint(lat,lon,address=''){
-  selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';if(marker)marker.setLatLng([selected.lat,selected.lon]);
+  reverseLookupVersion++;selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';query.value=selectedAddress;
   confirmButton.disabled=false;setStatus('Точка выбрана. Проверьте адрес и нажмите «Подтвердить адрес».');
 }
 function clearSuggestions(){
   suggestions.replaceChildren();
 }
 async function selectAddressSuggestion(item){
-  clearSuggestions();results.replaceChildren();query.value=item.display_name;
+  reverseLookupVersion++;clearSuggestions();results.replaceChildren();query.value=item.display_name;
   selected=null;selectedAddress='';confirmButton.disabled=true;setStatus('Проверяем выбранный адрес…');
   try{
     const resolved=await api('/geocode/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unrestricted_value:item.unrestricted_value})});
@@ -132,7 +132,7 @@ async function selectAddressSuggestion(item){
   }catch(error){setStatus(error.message||'Не удалось проверить адрес. Попробуйте поиск ещё раз.');}
 }
 query.addEventListener('input',()=>{
-  clearTimeout(suggestionTimer);
+  reverseLookupVersion++;clearTimeout(suggestionTimer);
   if(suggestionController)suggestionController.abort();
   selected=null;selectedAddress='';confirmButton.disabled=true;
   mapCard.style.display='none';results.replaceChildren();
