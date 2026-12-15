@@ -122,59 +122,50 @@ def _build_web_app(telegram_app: Application, webhook_secret: str, database: Dat
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "service": "cenatica-bot"})
 
-    suggest_lock = asyncio.Lock()
-    last_suggest_request = 0.0
-
     async def suggest_address(request: web.Request) -> web.Response:
-        nonlocal last_suggest_request
+        nonlocal last_geocode_request
         query = request.query.get("q", "").strip()
         if len(query) < 3 or len(query) > 120:
             raise web.HTTPBadRequest(text="Invalid suggestion query")
-        async with suggest_lock:
-            delay = 0.25 - (asyncio.get_running_loop().time() - last_suggest_request)
+
+        # Share Nominatim's one-request-per-second limit with search and reverse geocoding.
+        async with geocode_lock:
+            delay = 1.1 - (asyncio.get_running_loop().time() - last_geocode_request)
             if delay > 0:
                 await asyncio.sleep(delay)
-            last_suggest_request = asyncio.get_running_loop().time()
-            timeout = aiohttp.ClientTimeout(total=8)
+            last_geocode_request = asyncio.get_running_loop().time()
+            timeout = aiohttp.ClientTimeout(total=12)
             try:
                 async with aiohttp.ClientSession(timeout=timeout) as session:
                     async with session.get(
-                        "https://photon.komoot.io/api/",
-                        params={"q": query, "lang": "ru", "limit": "7"},
+                        "https://nominatim.openstreetmap.org/search",
+                        params={
+                            "format": "jsonv2",
+                            "addressdetails": "1",
+                            "limit": "7",
+                            "q": query,
+                        },
                         headers={
                             "User-Agent": "CenaticaBot/1.0 (https://github.com/OleGun07/cenatica-bot)",
                             "Accept-Language": "ru",
                         },
                     ) as response:
                         if response.status != 200:
+                            logger.warning("Address suggestions provider returned HTTP %s", response.status)
                             raise web.HTTPBadGateway(text="Address suggestion provider is unavailable")
                         payload = await response.json()
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+                logger.warning("Address suggestions provider request failed")
                 raise web.HTTPBadGateway(text="Address suggestion provider is unavailable") from None
 
         suggestions = []
-        for feature in payload.get("features", []):
-            properties = feature.get("properties") or {}
-            coordinates = (feature.get("geometry") or {}).get("coordinates") or []
-            if len(coordinates) < 2:
+        for item in payload:
+            try:
+                latitude = float(item["lat"])
+                longitude = float(item["lon"])
+                display_name = str(item.get("display_name") or "").strip()
+            except (KeyError, TypeError, ValueError):
                 continue
-            longitude, latitude = coordinates[0], coordinates[1]
-            if not isinstance(latitude, (int, float)) or not isinstance(longitude, (int, float)):
-                continue
-            street = str(properties.get("street") or "").strip()
-            house = str(properties.get("housenumber") or "").strip()
-            name = str(properties.get("name") or "").strip()
-            primary = street or name
-            if street and house:
-                primary = f"{street}, {house}"
-            elif name and street and name.casefold() != street.casefold():
-                primary = f"{name}, {street}"
-            parts = [primary]
-            for key in ("district", "city", "state", "country"):
-                value = str(properties.get(key) or "").strip()
-                if value and value.casefold() not in {part.casefold() for part in parts if part}:
-                    parts.append(value)
-            display_name = ", ".join(part for part in parts if part)
             if display_name:
                 suggestions.append({
                     "display_name": display_name,
