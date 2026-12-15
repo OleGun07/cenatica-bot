@@ -94,6 +94,20 @@ class Database:
                     (telegram_id, product_key, quantity),
                 )
 
+    def update_basket_quantity(self, telegram_id: int, product_key: str, quantity: str) -> bool:
+        """Replace quantity for an existing basket line; return whether it existed."""
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """
+                    UPDATE basket_items
+                    SET quantity = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE telegram_id = ? AND product_key = ?
+                    """,
+                    (quantity, telegram_id, product_key),
+                )
+        return cursor.rowcount > 0
+
     def get_basket(self, telegram_id: int) -> list[dict]:
         with closing(self.connect()) as connection:
             rows = connection.execute(
