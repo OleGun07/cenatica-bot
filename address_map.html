@@ -18,7 +18,7 @@ button{border:0;cursor:pointer;font:inherit;font-weight:680;transition:transform
 .primary{min-height:51px;padding:0 18px;border-radius:14px;background:var(--green);color:white;white-space:nowrap;box-shadow:0 4px 11px #16764f20}.primary:active{background:var(--green-dark)}
 #suggestions{display:grid;gap:7px;margin-top:10px}.suggestion{width:100%;padding:12px 13px;border:1px solid #e8ede8;border-radius:13px;background:#fff;text-align:left;color:var(--ink);font-size:13px;line-height:1.4;font-weight:550;display:flex;align-items:center;gap:10px}.suggestion:before{content:"⌖";display:grid;place-items:center;flex:0 0 27px;width:27px;height:27px;border-radius:9px;background:var(--soft);color:var(--green);font-size:17px}.suggestion:active{background:#f1f7f2;border-color:#cfe2d4}
 #results{display:grid;gap:8px;margin-top:10px}.result{width:100%;padding:12px 13px;border:1px solid #e8ede8;border-radius:13px;background:#fff;text-align:left;color:var(--ink);font-size:13px;line-height:1.4;font-weight:550}.result:active{background:var(--soft)}
-#mapCard{display:none;margin-top:13px}.map-heading{font-size:13px;font-weight:750;margin-bottom:4px}.map-subheading{font-size:12px;color:var(--muted);margin-bottom:11px}#map{height:250px;border-radius:16px;overflow:hidden;background:#e8eee8;border:1px solid #e6ebe6}
+#mapCard{display:none;margin-top:13px}.map-heading{font-size:13px;font-weight:750;margin-bottom:4px}.map-subheading{font-size:12px;color:var(--muted);margin-bottom:11px}#map{height:250px;border-radius:16px;overflow:hidden;background:#e8eee8;border:1px solid #e6ebe6;position:relative}#mapPin{position:absolute;z-index:650;left:50%;top:50%;width:34px;height:42px;transform:translate(-50%,-100%);pointer-events:none;filter:drop-shadow(0 3px 3px #14271f55)}#mapPin svg{display:block;width:34px;height:42px}
 #status{display:flex;align-items:flex-start;gap:9px;margin:13px 2px 0;padding:11px 12px;border-radius:13px;background:#edf2ed;color:#59685f;font-size:12px;line-height:1.45;min-height:43px}.status-dot{width:7px;height:7px;flex:0 0 7px;margin-top:4px;border-radius:50%;background:#8c9c91}
 .actions{display:grid;gap:9px;margin-top:13px}#confirm{width:100%;min-height:53px;border-radius:15px;background:var(--green);color:white;font-size:15px;box-shadow:0 6px 15px #16764f25}#confirm:not(:disabled):active{background:var(--green-dark)}#locate{width:100%;min-height:46px;border-radius:14px;background:#eaf3ed;color:var(--green-dark);font-size:13px}
 .footnote{text-align:center;color:#8a968e;font-size:11px;margin:17px 0 0}#easterToast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:10px 15px;border-radius:30px;background:#172b21;color:white;font-size:12px;box-shadow:0 8px 24px #172b2130;transition:opacity .2s,transform .2s;white-space:nowrap;z-index:1000}#easterToast.show{opacity:1;transform:translate(-50%,0)}
@@ -55,7 +55,7 @@ const suggestions=document.getElementById('suggestions');
 const query=document.getElementById('query'),confirmButton=document.getElementById('confirm');
 const mapBox=document.getElementById('map'),mapCard=document.getElementById('mapCard');
 let selected=null,selectedAddress='',marker=null,map=null,leafletPromise=null,lastRequestAt=0;
-let suggestionTimer=null,suggestionController=null,reverseLookupVersion=0;
+let suggestionTimer=null,suggestionController=null,reverseLookupVersion=0,suppressMapMove=false,reverseTimer=null;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let logoTaps=0,logoTapTimer=null;
 document.getElementById('brandMark').addEventListener('click',()=>{logoTaps++;clearTimeout(logoTapTimer);logoTapTimer=setTimeout(()=>logoTaps=0,1400);if(logoTaps>=5){logoTaps=0;const toast=document.getElementById('easterToast');toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2300);tg?.HapticFeedback?.impactOccurred('light');}});
@@ -76,11 +76,44 @@ function loadLeaflet(){
 }
 async function showMap(lat,lon){
   await loadLeaflet();mapCard.style.display='block';
-  if(!map){map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([lat,lon],17);map.attributionControl.setPrefix(false);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>resolveManualPoint(e.latlng.lat,e.latlng.lng));}
-  else map.setView([lat,lon],17);
+  if(!map){
+    map=L.map('map',{zoomControl:true,preferCanvas:true,scrollWheelZoom:false,dragging:true}).setView([lat,lon],17);
+    map.attributionControl.setPrefix(false);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+    const pin=document.createElement('div');pin.id='mapPin';pin.setAttribute('aria-hidden','true');
+    pin.innerHTML='<svg viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"><path d="M17 1.5C8.7 1.5 2 8.2 2 16.5c0 11.1 15 24 15 24s15-12.9 15-24C32 8.2 25.3 1.5 17 1.5Z" fill="#16764f" stroke="#fff" stroke-width="2"/><circle cx="17" cy="16.5" r="5" fill="#fff"/></svg>';
+    mapBox.appendChild(pin);
+    map.on('moveend',()=>{
+      if(suppressMapMove)return;
+      const p=map.getCenter();
+      clearTimeout(reverseTimer);
+      reverseTimer=setTimeout(()=>resolveManualPoint(p.lat,p.lng),220);
+    });
+  }else{
+    suppressMapMove=true;map.setView([lat,lon],17,{animate:false});
+    setTimeout(()=>{suppressMapMove=false;},0);
+  }
   setTimeout(()=>map.invalidateSize(),120);
-  if(!marker)marker=L.marker([lat,lon],{draggable:true}).addTo(map);marker.setLatLng([lat,lon]);
-  marker.off('dragend').on('dragend',e=>{const p=e.target.getLatLng();resolveManualPoint(p.lat,p.lng);});
+}
+async function resolveManualPoint(lat,lon){
+  const version=++reverseLookupVersion;
+  selected={lat:Number(lat),lon:Number(lon)};
+  selectedAddress='';
+  confirmButton.disabled=true;
+  query.value='Определяем адрес по карте…';
+  setStatus('Определяем адрес под меткой…');
+  try{
+    const result=await api('/geocode/reverse?lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon));
+    if(version!==reverseLookupVersion)return;
+    const address=String(result?.display_name||'').trim();
+    if(!address)throw new Error('Для этой точки не удалось определить адрес.');
+    selectedAddress=address;query.value=address;confirmButton.disabled=false;
+    setStatus('Адрес обновлён. Проверьте его и подтвердите.');
+  }catch(error){
+    if(version!==reverseLookupVersion)return;
+    selectedAddress='';query.value='';confirmButton.disabled=true;
+    setStatus(error.message||'Не удалось определить адрес. Передвиньте карту на ближайший дом.');
+  }
 }
 function choosePoint(lat,lon,address=''){
   selected={lat:Number(lat),lon:Number(lon)};selectedAddress=address||'';if(marker)marker.setLatLng([selected.lat,selected.lon]);
@@ -143,7 +176,7 @@ document.getElementById('search').addEventListener('submit',async e=>{
       const option=document.createElement('button');option.type='button';option.className='result';option.textContent=item.display_name;
       option.addEventListener('click',async()=>{
         results.replaceChildren();query.value=item.display_name;
-        try{await showMap(Number(item.lat),Number(item.lon));choosePoint(item.lat,item.lon,item.display_name);}
+        reverseLookupVersion++;try{await showMap(Number(item.lat),Number(item.lon));choosePoint(item.lat,item.lon,item.display_name);}
         catch(error){selected={lat:Number(item.lat),lon:Number(item.lon)};selectedAddress=item.display_name;confirmButton.disabled=false;setStatus('Адрес найден. Можно подтвердить его без карты.');}
       });results.appendChild(option);
     });setStatus('Выберите свой дом из списка.');
