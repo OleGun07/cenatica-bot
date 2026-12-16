@@ -166,7 +166,7 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
                     suggestion_texts.append(text)
         except Exception:
             continue
-    report["address_suggestions"] = suggestion_texts[:20]
+    report["address_suggestion_count"] = len(suggestion_texts)
 
     # Click only a visible suggestion that matches the requested street and house.
     selected_suggestion = False
@@ -193,7 +193,7 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
         page,
         ["Подтвердить", "Сохранить адрес", "Выбрать адрес", "Продолжить"],
     )
-    report["address_confirmation_control"] = confirmed
+    report["address_confirmation_clicked"] = bool(confirmed)
     await page.wait_for_timeout(2500)
 
     body = (await page.locator("body").inner_text(timeout=5000)).casefold().replace("ё", "е")
@@ -205,62 +205,24 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
     return address_visible
 
 
-async def extract_visible_products(page: Page, max_products: int = 40) -> list[dict[str, Any]]:
-    """Extract small, visible product-card text samples; never invent missing fields."""
-    raw_cards = await page.evaluate(
-        """() => {
-          const selectors = [
-            'article',
-            '[data-testid*="product" i]',
-            '[class*="ProductCard"]',
-            '[class*="product-card"]',
-            '[class*="productCard"]'
-          ];
-          const seen = new Set();
-          const cards = [];
-          for (const selector of selectors) {
-            for (const el of document.querySelectorAll(selector)) {
-              if (!el || !el.getClientRects().length) continue;
-              const text = (el.innerText || '').replace(/\\s+/g, ' ').trim();
-              if (text.length < 20 || text.length > 900 || !/₽/.test(text)) continue;
-              const key = text.slice(0, 260);
-              if (seen.has(key)) continue;
-              seen.add(key);
-              const link = el.querySelector('a[href]');
-              const image = el.querySelector('img[alt]');
-              cards.push({
-                text: text.slice(0, 700),
-                href: link ? link.href : null,
-                image_alt: image ? image.alt : null
-              });
-            }
-          }
-          return cards.sort((a, b) => a.text.length - b.text.length).slice(0, 80);
-        }"""
-    )
-
-    products: list[dict[str, Any]] = []
-    seen_keys: set[str] = set()
-    for card in raw_cards:
-        text = str(card.get("text") or "")
-        price_matches = [m.group(1).replace("\u00a0", " ").strip() for m in PRICE_RE.finditer(text)]
-        if not price_matches:
+async def count_visible_product_tiles(page: Page) -> int:
+    """Count visible tile containers without reading or retaining product content."""
+    selectors = [
+        "article",
+        '[data-testid*="product" i]',
+        '[class*="ProductCard"]',
+        '[class*="product-card"]',
+        '[class*="productCard"]',
+    ]
+    seen = set()
+    for selector in selectors:
+        try:
+            for tile in await page.locator(selector).all():
+                if await tile.is_visible():
+                    seen.add(await tile.evaluate("(el) => el"))
+        except Exception:
             continue
-        name = text.split(" Цена ")[0].strip()[:180]
-        key = f"{name.casefold()}|{price_matches[0]}"
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        products.append({
-            "visible_text": text,
-            "price_strings_rub": price_matches[:4],
-            "product_name_candidate": name or None,
-            "url": card.get("href"),
-            "image_alt": card.get("image_alt"),
-        })
-        if len(products) >= max_products:
-            break
-    return products
+    return len(seen)
 
 
 async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]:
@@ -292,9 +254,7 @@ async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]
             await page.wait_for_timeout(6000)
             report["http_status"] = response.status if response else None
             report["final_url"] = page.url
-            report["page_title"] = await page.title()
-            initial_text = (await page.locator("body").inner_text(timeout=8000))[:7000]
-            report["initial_page_text"] = initial_text
+            initial_text = await page.locator("body").inner_text(timeout=8000)
             if BLOCK_RE.search(initial_text):
                 report["status"] = "access_challenge_or_block_detected"
                 report["details"] = "The site displayed an access challenge; the probe stopped without attempting to bypass it."
@@ -302,21 +262,16 @@ async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]
                 report["status"] = "retailer_access_denied_403" if response.status == 403 else "http_error"
                 report["details"] = "The retailer returned an HTTP error before the address selector could be used."
             else:
-                report["controls_on_landing"] = await inspect_controls(page)
                 selected = await select_delivery_address(page, report)
                 report["final_url_after_address"] = page.url
-                report["controls_after_address"] = await inspect_controls(page)
-                final_text = (await page.locator("body").inner_text(timeout=8000))[:9000]
-                report["page_text_after_address"] = final_text
 
                 if selected:
-                    products = await extract_visible_products(page)
-                    report["products_found_in_visible_dom"] = len(products)
-                    report["products_sample"] = products
-                    report["status"] = "address_selected_products_visible" if products else "address_selected_no_product_cards_found"
+                    tile_count = await count_visible_product_tiles(page)
+                    report["visible_product_tile_container_count"] = tile_count
+                    report["catalog_view_detected"] = tile_count > 0
+                    report["status"] = "address_selected_catalog_view_detected" if tile_count else "address_selected_catalog_view_not_detected"
                 else:
-                    report["products_found_in_visible_dom"] = 0
-                    report["products_sample"] = []
+                    report["catalog_view_detected"] = False
                     report["status"] = report.get("address_result", "address_not_selected")
         except PlaywrightTimeoutError as exc:
             report["status"] = report.get("status", "page_timeout")
@@ -325,10 +280,6 @@ async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]
             report["status"] = "probe_error"
             report["error"] = f"{type(exc).__name__}: {str(exc)[:400]}"
         finally:
-            try:
-                await page.screenshot(path=str(output_dir / "perekrestok-page.png"), full_page=True)
-            except Exception:
-                pass
             report["finished_at"] = datetime.now(timezone.utc).isoformat()
             await context.close()
             await browser.close()
