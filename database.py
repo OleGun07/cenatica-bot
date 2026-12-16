@@ -119,6 +119,7 @@ class Database:
                         address TEXT NOT NULL,
                         started_at TEXT NOT NULL,
                         finished_at TEXT,
+                        source_name TEXT NOT NULL DEFAULT '',
                         pages_read INTEGER NOT NULL DEFAULT 0,
                         products_seen INTEGER NOT NULL DEFAULT 0,
                         unique_products INTEGER NOT NULL DEFAULT 0,
@@ -129,6 +130,15 @@ class Database:
                     ON catalog_sync_runs(provider, address, started_at);
                     """
                 )
+                sync_columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(catalog_sync_runs)")
+                }
+                if "source_name" not in sync_columns:
+                    connection.execute(
+                        "ALTER TABLE catalog_sync_runs "
+                        "ADD COLUMN source_name TEXT NOT NULL DEFAULT ''"
+                    )
                 price_columns = {
                     row["name"]
                     for row in connection.execute("PRAGMA table_info(price_observations)")
@@ -282,15 +292,20 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def start_catalog_sync(self, provider: str, address: str, started_at: str) -> int:
+    def start_catalog_sync(
+        self, provider: str, address: str, started_at: str, source_name: str = ""
+    ) -> int:
         if not provider.strip() or not address.strip() or not started_at.strip():
             raise ValueError("provider, address and started_at are required")
+        if not isinstance(source_name, str):
+            raise ValueError("source_name must be a string")
         with closing(self.connect()) as connection:
             with connection:
                 cursor = connection.execute(
                     """INSERT INTO catalog_sync_runs
-                    (provider, address, started_at) VALUES (?, ?, ?)""",
-                    (provider.strip(), address.strip(), started_at),
+                    (provider, address, started_at, source_name)
+                    VALUES (?, ?, ?, ?)""",
+                    (provider.strip(), address.strip(), started_at, source_name.strip()),
                 )
                 return int(cursor.lastrowid)
 
