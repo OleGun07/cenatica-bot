@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
-    ["Найти товар", "Корзина"],
+    ["Категории", "Найти товар"],
+    ["Корзина"],
     ["Добавить в корзину", "Изменить количество"],
     ["Удалить из корзины", "Очистить корзину"],
     ["Сравнить корзину"],
@@ -25,7 +26,8 @@ MENU = [
 MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
                 "awaiting_basket_quantity", "awaiting_search",
-                "awaiting_product_selection", "awaiting_product_quantity")
+                "awaiting_product_selection", "awaiting_product_quantity",
+                "awaiting_category_selection")
 
 
 def keyboard():
@@ -234,7 +236,7 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
             await message.reply_text("Корзина очищена.", reply_markup=keyboard())
             return
 
-        if text in {"Лучшие скидки", "Лучшие цены", "Найти товар", "Сравнить корзину", "Отслеживание цены"}:
+        if text in {"Лучшие скидки", "Лучшие цены", "Категории", "Найти товар", "Сравнить корзину", "Отслеживание цены"}:
             address = database.get_address(user_id)
             if not address:
                 context.user_data["awaiting_address"] = True
@@ -243,6 +245,26 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                     reply_markup=address_picker_keyboard(base_url),
                 )
                 return
+            if text == "Категории":
+                categories = catalog.categories(address)
+                if not categories:
+                    await message.reply_text(
+                        "Для этого адреса пока нет загруженных категорий. "
+                        "Сначала требуется импорт каталога магазина."
+                    )
+                    return
+                context.user_data["catalog_categories"] = categories
+                context.user_data["awaiting_category_selection"] = True
+                lines = ["Категории товаров:"]
+                for index, category in enumerate(categories, start=1):
+                    lines.append(
+                        f"{index}. {category['category_name']} "
+                        f"({category['product_count']} товаров)"
+                    )
+                lines.append("\\nОтправьте номер категории.")
+                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+                return
+
             if text == "Найти товар":
                 context.user_data["awaiting_search"] = True
                 await message.reply_text("Введите название товара для поиска.")
@@ -287,6 +309,33 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                 await message.reply_text("Отслеживание станет доступно после подключения источников цен.")
                 return
             await message.reply_text(services_unavailable_text())
+            return
+
+        if context.user_data.pop("awaiting_category_selection", False):
+            categories = context.user_data.get("catalog_categories", [])
+            if not text.isdigit() or not 1 <= int(text) <= len(categories):
+                context.user_data["awaiting_category_selection"] = True
+                await message.reply_text(f"Введите номер категории от 1 до {len(categories)}.")
+                return
+            category = categories[int(text) - 1]
+            address = database.get_address(user_id) or ""
+            products = await catalog.search_category(category["category_id"], address)
+            if not products:
+                await message.reply_text("В этой категории пока нет доступных предложений.")
+                return
+            products = products[:10]
+            context.user_data["search_results"] = products
+            lines = [
+                f"Категория: {category['category_name']}",
+                "Чтобы добавить товар в корзину, отправьте его номер:"
+            ]
+            for index, product in enumerate(products, start=1):
+                lines.append(
+                    f"{index}. {product.name}\\n"
+                    f"{product.provider}: {product.price} {product.currency}"
+                )
+            context.user_data["awaiting_product_selection"] = True
+            await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
             return
 
         if context.user_data.pop("awaiting_product_selection", False):
