@@ -765,18 +765,14 @@ class Database:
     def search_public_catalog(
         self, query: str = "", *, provider: str | None = None, limit: int = 20
     ) -> list[dict]:
-        """Search latest public observations; never mix them with delivery offers."""
+        """Search latest public observations using Unicode-aware Python matching."""
         if limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
-        clauses = ["p.address_scope = 'unscoped'"]
         params: list = []
-        if query.strip():
-            clauses.append("LOWER(p.name) LIKE ?")
-            params.append(f"%{query.strip().casefold()}%")
+        provider_clause = ""
         if provider:
-            clauses.append("p.provider = ?")
+            provider_clause = " AND p.provider = ?"
             params.append(provider.strip())
-        where = " AND ".join(clauses)
         sql = f"""
             SELECT p.provider, p.external_id, p.name, p.price, p.old_price,
                    p.quantity, p.availability, p.discount_text, p.source_url,
@@ -790,21 +786,24 @@ class Database:
               ON latest.provider = p.provider
              AND latest.external_id = p.external_id
              AND latest.latest_at = p.observed_at
-            WHERE {where}
+            WHERE p.address_scope = 'unscoped'{provider_clause}
             ORDER BY p.name COLLATE NOCASE
-            LIMIT ?
         """
-        params.append(limit)
         with closing(self.connect()) as connection:
             rows = connection.execute(sql, params).fetchall()
-        return [
-            {
+        needle = query.strip().casefold()
+        results = []
+        for row in rows:
+            if needle and needle not in row["name"].casefold():
+                continue
+            results.append({
                 **dict(row),
                 "price": Decimal(row["price"]),
                 "old_price": Decimal(row["old_price"]) if row["old_price"] else None,
-            }
-            for row in rows
-        ]
+            })
+            if len(results) >= limit:
+                break
+        return results
 
     def get_price_tracking(self, telegram_id: int, *, active_only: bool = True) -> list[dict]:
         """List a user's price rules, newest first."""
