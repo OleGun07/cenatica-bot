@@ -111,8 +111,6 @@ class Database:
                     );
                     CREATE INDEX IF NOT EXISTS idx_catalog_products_name
                     ON catalog_products(name);
-                    CREATE INDEX IF NOT EXISTS idx_catalog_products_category
-                    ON catalog_products(provider, category_id);
                     CREATE TABLE IF NOT EXISTS catalog_sync_runs (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         provider TEXT NOT NULL,
@@ -152,6 +150,10 @@ class Database:
                         connection.execute(
                             f"ALTER TABLE catalog_products ADD COLUMN {column} {definition}"
                         )
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_catalog_products_category
+                    ON catalog_products(provider, category_id)
+                """)
                 tracking_columns = {
                     row["name"]
                     for row in connection.execute("PRAGMA table_info(price_tracking)")
