@@ -16,6 +16,7 @@ class Availability(StrEnum):
 class DiscountKind(StrEnum):
     NONE = "none"
     SALE = "sale"
+    MULTIBUY = "multibuy"
     COUPON = "coupon"
     LOYALTY = "loyalty"
     PERSONAL = "personal"
