@@ -77,7 +77,13 @@ def address_picker_keyboard(base_url: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton("Открыть карту", web_app=WebAppInfo(url=f"{base_url.rstrip('/')}/address"))]])
 
 
-def setup_handlers(application, database: Database, catalog: Catalog, base_url: str = 'https://cenatica-bot.onrender.com') -> None:
+def setup_handlers(
+    application,
+    database: Database,
+    catalog: Catalog,
+    base_url: str = "https://cenatica-bot.onrender.com",
+    catalog_import_admin_ids: frozenset[int] = frozenset(),
+) -> None:
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         clear_pending(context)
         user_id = update.effective_user.id
@@ -94,6 +100,91 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                 "Введите адрес в поиске на карте, выберите подходящий дом и подтвердите точку.",
                 reply_markup=address_picker_keyboard(base_url),
             )
+
+    async def my_id_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        user = update.effective_user
+        await update.effective_message.reply_text(
+            f"Ваш Telegram ID: {user.id}. "
+            "Этот номер нужен только для настройки прав администратора импорта."
+        )
+
+    async def import_catalog_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        user = update.effective_user
+        if not user or user.id not in catalog_import_admin_ids:
+            await update.effective_message.reply_text(
+                "Загрузка каталога доступна только назначенному администратору."
+            )
+            return
+        context.user_data["awaiting_catalog_import"] = True
+        await update.effective_message.reply_text(
+            "Отправьте JSON-файл с разрешённой выгрузкой каталога «Перекрёстка».\n\n"
+            "Файл должен содержать provider, address, observed_at, currency, "
+            "price_unit, source_name, usage_permission_confirmed и products.\n"
+            "Адрес в файле должен совпадать с адресом, сохранённым в боте. "
+            "Не отправляйте файлы с персональными данными, cookies или токенами."
+        )
+
+    async def handle_catalog_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        message = update.effective_message
+        user = update.effective_user
+        document = message.document if message else None
+        if not document or not user:
+            return
+        if user.id not in catalog_import_admin_ids:
+            await message.reply_text("Загрузка каталога доступна только назначенному администратору.")
+            return
+        if not context.user_data.pop("awaiting_catalog_import", False):
+            await message.reply_text("Сначала отправьте команду /import_catalog.")
+            return
+        filename = (document.file_name or "").casefold()
+        if not filename.endswith(".json"):
+            await message.reply_text("Поддерживается только JSON-файл.")
+            return
+        if document.file_size is not None and document.file_size > 10 * 1024 * 1024:
+            await message.reply_text("Размер файла не должен превышать 10 МБ.")
+            return
+        address = database.get_address(user.id)
+        if not address:
+            await message.reply_text("Сначала сохраните адрес доставки в боте.")
+            return
+
+        import json
+        from catalog_file_import import CatalogFileImportError, import_catalog_file
+
+        try:
+            telegram_file = await context.bot.get_file(document.file_id)
+            file_bytes = await telegram_file.download_as_bytearray()
+            if len(file_bytes) > 10 * 1024 * 1024:
+                raise CatalogFileImportError("Размер файла превышает 10 МБ.")
+            payload = json.loads(bytes(file_bytes).decode("utf-8-sig"))
+            result = import_catalog_file(
+                payload,
+                expected_address=address,
+                database=database,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            await message.reply_text("Файл не является корректным JSON в кодировке UTF-8.")
+            return
+        except CatalogFileImportError as exc:
+            await message.reply_text(f"Импорт отклонён: {exc}")
+            return
+        except (ValueError, TypeError, KeyError) as exc:
+            await message.reply_text(f"Не удалось обработать файл: {exc}")
+            return
+        except Exception:
+            logger.exception("Authorized catalog file import failed")
+            await message.reply_text("Ошибка сохранения каталога. Подробности записаны в журнал.")
+            return
+
+        status = "полной" if result.complete else "частичной"
+        await message.reply_text(
+            f"Загружена {status} выгрузка «Перекрёстка».\n"
+            f"Адрес: {result.address}\n"
+            f"Источник: {result.source_name}\n"
+            f"Товарных записей: {result.products_seen}\n"
+            f"Время данных: {result.observed_at.isoformat()}\n\n"
+            "В выдачу попадут только свежие товары с подтверждённым наличием."
+        )
 
     async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         clear_pending(context)
@@ -542,6 +633,11 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
         )
 
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("myid", my_id_command))
+    application.add_handler(CommandHandler("import_catalog", import_catalog_command))
+    application.add_handler(
+        MessageHandler(filters.Document.ALL, handle_catalog_document)
+    )
     application.add_handler(CommandHandler("favorite", favorite_command))
     application.add_handler(CommandHandler("favorites", favorites_command))
     application.add_handler(CommandHandler("unfavorite", unfavorite_command))
