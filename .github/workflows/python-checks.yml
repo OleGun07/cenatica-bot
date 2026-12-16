@@ -26,14 +26,7 @@ jobs:
         run: python -m compileall -q .
 
   perekrestok-public-probe:
-    if: >-
-      ${{ github.event_name == 'push'
-        && github.ref == 'refs/heads/project-architecture'
-        && (
-          contains(join(github.event.commits.*.modified, ','), 'collector/perekrestok_probe.py')
-          || contains(join(github.event.commits.*.added, ','), 'collector/perekrestok_probe.py')
-          || contains(join(github.event.commits.*.modified, ','), '.github/workflows/python-checks.yml')
-        ) }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/project-architecture' && contains(github.event.head_commit.message, '[probe]')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
