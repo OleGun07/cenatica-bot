@@ -45,6 +45,9 @@ class Product:
     )
     discount_kind: DiscountKind = DiscountKind.NONE
     discount_eligibility: str | None = None
+    brand: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
 
     def __post_init__(self) -> None:
         if not self.provider.strip():
