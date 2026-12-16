@@ -1,0 +1,46 @@
+"""Read verified, address-scoped offers from the local SQLite catalog."""
+from datetime import datetime
+from decimal import Decimal
+
+from database import Database
+from providers.base import Availability, DiscountKind, Product
+
+
+class SQLiteCatalogProvider:
+    name = "sqlite"
+
+    def __init__(self, database: Database, *, provider: str | None = None):
+        self.database = database
+        self.provider = provider
+
+    async def search(self, query: str, address: str) -> list[Product]:
+        rows = self.database.search_address_offers(
+            address, query=query, provider=self.provider, limit=500
+        )
+        products = []
+        for row in rows:
+            try:
+                observed_at = datetime.fromisoformat(row["observed_at"])
+                products.append(
+                    Product(
+                        provider=row["provider"],
+                        external_id=row["external_id"],
+                        name=row["name"],
+                        price=Decimal(row["price"]),
+                        old_price=(
+                            Decimal(row["old_price"])
+                            if row["old_price"] is not None else None
+                        ),
+                        currency=row["currency"],
+                        quantity=row["quantity"],
+                        product_url=row["product_url"],
+                        availability=Availability(row["availability"]),
+                        address=row["address"],
+                        observed_at=observed_at,
+                        discount_kind=DiscountKind(row["discount_kind"]),
+                    )
+                )
+            except (ValueError, TypeError, KeyError):
+                # Ignore malformed legacy rows; never present them as verified offers.
+                continue
+        return products
