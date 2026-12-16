@@ -139,6 +139,19 @@ class Database:
                 for column in ("address_latitude", "address_longitude"):
                     if column not in user_columns:
                         connection.execute(f"ALTER TABLE users ADD COLUMN {column} REAL")
+                catalog_columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(catalog_products)")
+                }
+                for column, definition in (
+                    ("brand", "TEXT"),
+                    ("category_id", "TEXT"),
+                    ("category_name", "TEXT"),
+                ):
+                    if column not in catalog_columns:
+                        connection.execute(
+                            f"ALTER TABLE catalog_products ADD COLUMN {column} {definition}"
+                        )
                 tracking_columns = {
                     row["name"]
                     for row in connection.execute("PRAGMA table_info(price_tracking)")
