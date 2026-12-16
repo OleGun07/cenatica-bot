@@ -221,7 +221,7 @@ async def extract_visible_products(page: Page, max_products: int = 40) -> list[d
           for (const selector of selectors) {
             for (const el of document.querySelectorAll(selector)) {
               if (!el || !el.getClientRects().length) continue;
-              const text = (el.innerText || '').replace(/\\\\s+/g, ' ').trim();
+              const text = (el.innerText || '').replace(/\\s+/g, ' ').trim();
               if (text.length < 20 || text.length > 900 || !/₽/.test(text)) continue;
               const key = text.slice(0, 260);
               if (seen.has(key)) continue;
