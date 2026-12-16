@@ -8,6 +8,7 @@ from providers.base import Availability, DiscountKind, Product
 
 class CatalogRankingTests(unittest.TestCase):
     def offer(self, name, price, **kwargs):
+        kwargs.setdefault("address", "Main street")
         return Product(
             provider=kwargs.pop("provider", "Shop"),
             external_id=kwargs.pop("external_id", name),
