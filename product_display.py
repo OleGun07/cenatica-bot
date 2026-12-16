@@ -12,6 +12,13 @@ _CURRENCY_SYMBOLS = {
     "USD": "$",
 }
 
+_PROVIDER_LABELS = {
+    "perekrestok": "Перекрёсток",
+    "samokat": "Самокат",
+    "yandex_lavka": "Яндекс Лавка",
+    "ozon_fresh": "Ozon Fresh",
+}
+
 
 def money(value: Decimal, currency: str) -> str:
     symbol = _CURRENCY_SYMBOLS.get(currency, currency)
@@ -60,5 +67,6 @@ def format_offer(
     if unit_line:
         lines.append(f"Цена за единицу: {unit_line}")
 
-    lines.append(f"Магазин: {product.provider}")
+    provider_label = _PROVIDER_LABELS.get(product.provider.casefold(), product.provider)
+    lines.append(f"Магазин: {provider_label}")
     return "\n".join(lines)
