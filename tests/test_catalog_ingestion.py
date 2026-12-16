@@ -7,6 +7,8 @@ from database import Database
 import tempfile
 from pathlib import Path
 from providers.base import Availability, Product
+from providers.sqlite_catalog import SQLiteCatalogProvider
+from catalog import Catalog
 
 
 class FakePagedSource:
@@ -57,6 +59,23 @@ class CatalogIngestionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(prices), 1)
             self.assertEqual(sync["complete"], 1)
             self.assertEqual(sync["stopped_reason"], "end_of_catalog")
+
+    async def test_sqlite_catalog_provider_returns_address_offers(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(str(Path(temp_dir) / "cenatica.db"))
+            database.initialize()
+            database.save_catalog_offer(self.make_product("sku-1"))
+            provider = SQLiteCatalogProvider(database, provider="perekrestok")
+            catalog = Catalog([provider])
+            results = await catalog.search(
+                "Товар", "Москва, Строгинский бульвар, 1"
+            )
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0].external_id, "sku-1")
+            wrong_address = await catalog.search(
+                "Товар", "Москва, Тверская, 1"
+            )
+            self.assertEqual(wrong_address, [])
 
     async def test_reads_all_pages_until_explicit_end(self):
         source = FakePagedSource([
