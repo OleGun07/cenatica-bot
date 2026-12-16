@@ -140,6 +140,9 @@ class Database:
                         quantity TEXT,
                         availability TEXT,
                         discount_text TEXT,
+                        brand TEXT,
+                        category_id TEXT,
+                        category_name TEXT,
                         source_url TEXT NOT NULL,
                         observed_at TEXT NOT NULL,
                         address_scope TEXT NOT NULL DEFAULT 'unscoped',
@@ -204,6 +207,10 @@ class Database:
                         connection.execute(
                             f"ALTER TABLE catalog_products ADD COLUMN {column} {definition}"
                         )
+                public_columns = {row["name"] for row in connection.execute("PRAGMA table_info(public_catalog_observations)")}
+                for column in ("brand", "category_id", "category_name"):
+                    if column not in public_columns:
+                        connection.execute(f"ALTER TABLE public_catalog_observations ADD COLUMN {column} TEXT")
                 connection.execute("""
                     CREATE INDEX IF NOT EXISTS idx_catalog_products_category
                     ON catalog_products(provider, category_id)
@@ -765,15 +772,18 @@ class Database:
                         """
                         INSERT OR IGNORE INTO public_catalog_observations
                         (provider, external_id, name, price, old_price, quantity,
-                         availability, discount_text, source_url, observed_at, address_scope)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unscoped')
+                         availability, discount_text, brand, category_id, category_name,
+                         source_url, observed_at, address_scope)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unscoped')
                         """,
                         (
                             product.provider, product.external_id, product.name,
                             str(product.price),
                             str(product.old_price) if product.old_price is not None else None,
                             product.quantity, product.availability, product.discount_text,
-                            product.source_url, product.observed_at.isoformat(),
+                            getattr(product, 'brand', None), getattr(product, 'category_id', None),
+                            getattr(product, 'category_name', None), product.source_url,
+                            product.observed_at.isoformat(),
                         ),
                     )
                     saved += max(cursor.rowcount, 0)
@@ -792,8 +802,8 @@ class Database:
             params.append(provider.strip())
         sql = f"""
             SELECT p.provider, p.external_id, p.name, p.price, p.old_price,
-                   p.quantity, p.availability, p.discount_text, p.source_url,
-                   p.observed_at, p.address_scope
+                   p.quantity, p.availability, p.discount_text, p.brand, p.category_id,
+                   p.category_name, p.source_url, p.observed_at, p.address_scope
             FROM public_catalog_observations AS p
             JOIN (
                 SELECT provider, external_id, MAX(observed_at) AS latest_at
