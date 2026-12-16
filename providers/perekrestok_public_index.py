@@ -26,11 +26,11 @@ class PublicIndexProduct:
     quantity: str | None
     availability: str | None
     discount_text: str | None
-    brand: str | None
-    category_id: str | None
-    category_name: str | None
     source_url: str
     observed_at: datetime
+    brand: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
     address_scoped: bool = False
 
 
