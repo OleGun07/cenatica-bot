@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from catalog_ingestion import CatalogPage, ingest_full_catalog, sync_full_catalog
@@ -106,6 +106,52 @@ class CatalogIngestionTests(unittest.IsolatedAsyncioTestCase):
                 catalog.categories("Москва, Строгинский бульвар, 1")[0]["product_count"],
                 1,
             )
+
+    async def test_categories_exclude_latest_out_of_stock_offer(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(str(Path(temp_dir) / "cenatica.db"))
+            database.initialize()
+            address = "Москва, Строгинский бульвар, 1"
+            observed = datetime.now(timezone.utc)
+            product_fields = {
+                "provider": "perekrestok",
+                "external_id": "milk-1",
+                "name": "Молоко 1 л",
+                "price": Decimal("100"),
+                "address": address,
+                "category_id": "dairy",
+                "category_name": "Молочные продукты",
+            }
+            database.save_catalog_offer(Product(
+                **product_fields,
+                availability=Availability.IN_STOCK,
+                observed_at=observed - timedelta(minutes=2),
+            ))
+            self.assertEqual(len(database.list_address_categories(address)), 1)
+            database.save_catalog_offer(Product(
+                **product_fields,
+                availability=Availability.OUT_OF_STOCK,
+                observed_at=observed - timedelta(minutes=1),
+            ))
+            self.assertEqual(database.list_address_categories(address), [])
+
+    async def test_categories_exclude_stale_offers(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(str(Path(temp_dir) / "cenatica.db"))
+            database.initialize()
+            address = "Москва, Строгинский бульвар, 1"
+            database.save_catalog_offer(Product(
+                provider="perekrestok",
+                external_id="milk-1",
+                name="Молоко 1 л",
+                price=Decimal("100"),
+                availability=Availability.IN_STOCK,
+                address=address,
+                observed_at=datetime.now(timezone.utc) - timedelta(hours=25),
+                category_id="dairy",
+                category_name="Молочные продукты",
+            ))
+            self.assertEqual(database.list_address_categories(address), [])
 
     async def test_reads_all_pages_until_explicit_end(self):
         source = FakePagedSource([
