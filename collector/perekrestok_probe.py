@@ -23,7 +23,7 @@ from playwright.async_api import (
 )
 
 START_URL = "https://www.perekrestok.ru/"
-DELIVERY_ADDRESS = "Москва, Строгинский бульвар, 1"
+DELIVERY_ADDRESS = "Москва, Строгинский бульвар, 7к1"
 BLOCK_RE = re.compile(
     r"captcha|капч|проверка браузера|доступ ограничен|unusual traffic|access denied|проблемы со связью|проверьте настройки интернета|service_connect@x5",
     re.IGNORECASE,
