@@ -33,7 +33,13 @@ async def run() -> None:
     catalog = Catalog([SQLiteCatalogProvider(database)])
 
     telegram_app = Application.builder().token(settings.bot_token).build()
-    setup_handlers(telegram_app, database, catalog, settings.base_url)
+    setup_handlers(
+        telegram_app,
+        database,
+        catalog,
+        settings.base_url,
+        settings.catalog_import_admin_ids,
+    )
 
     runner = web.AppRunner(_build_web_app(telegram_app, settings.webhook_secret, database))
     app_initialized = False
