@@ -199,16 +199,19 @@ class Database:
                 connection.execute(
                     """
                     INSERT INTO catalog_products
-                    (provider, external_id, name, quantity, product_url, currency,
-                     first_seen_at, last_seen_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (provider, external_id, name, brand, quantity, category_id,
+                     category_name, product_url, currency, first_seen_at, last_seen_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(provider, external_id) DO UPDATE SET
-                        name=excluded.name, quantity=excluded.quantity,
+                        name=excluded.name, brand=excluded.brand,
+                        quantity=excluded.quantity, category_id=excluded.category_id,
+                        category_name=excluded.category_name,
                         product_url=excluded.product_url, currency=excluded.currency,
                         last_seen_at=excluded.last_seen_at
                     """,
                     (product.provider, product.external_id, product.name,
-                     product.quantity, product.product_url, product.currency,
+                     product.brand, product.quantity, product.category_id,
+                     product.category_name, product.product_url, product.currency,
                      timestamp, timestamp),
                 )
                 cursor = connection.execute(
@@ -402,7 +405,8 @@ class Database:
             params.append(provider.strip())
         where = " AND ".join(clauses)
         sql = f"""
-            SELECT p.provider, p.external_id, p.name, p.quantity, p.product_url,
+            SELECT p.provider, p.external_id, p.name, p.brand, p.quantity,
+                   p.category_id, p.category_name, p.product_url,
                    p.currency, o.address, o.price, o.old_price, o.availability,
                    o.discount_kind, o.observed_at
             FROM catalog_products AS p
