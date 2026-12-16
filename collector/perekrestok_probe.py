@@ -263,19 +263,19 @@ async def extract_visible_products(page: Page, max_products: int = 40) -> list[d
     return products
 
 
-async def run_probe(output_dir: Path) -> dict[str, Any]:
+async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
         "source": "https://www.perekrestok.ru/",
         "address_requested": DELIVERY_ADDRESS,
         "started_at": datetime.now(timezone.utc).isoformat(),
-        "mode": "anonymous_visible_browser",
+        "mode": "anonymous_visible_browser_headed" if headed else "anonymous_visible_browser_headless",
         "login_attempted": False,
         "captcha_bypass_attempted": False,
     }
 
     async with async_playwright() as playwright:
-        browser: Browser = await playwright.chromium.launch(headless=True)
+        browser: Browser = await playwright.chromium.launch(headless=not headed)
         context = await browser.new_context(
             locale="ru-RU",
             timezone_id="Europe/Moscow",
@@ -343,8 +343,9 @@ async def run_probe(output_dir: Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Probe Perekrestok public delivery catalog")
     parser.add_argument("--output-dir", default="probe-artifacts")
+    parser.add_argument("--headed", action="store_true", help="Show the browser window on a local desktop")
     args = parser.parse_args()
-    asyncio.run(run_probe(Path(args.output_dir)))
+    asyncio.run(run_probe(Path(args.output_dir), headed=args.headed))
 
 
 if __name__ == "__main__":
