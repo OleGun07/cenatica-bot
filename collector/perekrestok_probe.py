@@ -1,6 +1,6 @@
 """Anonymous, low-rate diagnostic probe for the public Perekrestok website.
 
-The probe uses a clean Chromium context and ordinary visible UI controls. It does
+The probe uses a clean Chromium context and ordinary visible UI controls.\nA commit message containing [probe] enables its one-time GitHub Actions run. It does
 not sign in, solve CAPTCHAs, reuse cookies, call private APIs, or circumvent
 anti-bot/access controls. Product extraction is performed only after the
 requested delivery address is visibly confirmed.
