@@ -68,6 +68,29 @@ class DatabaseTests(unittest.TestCase):
         self.database.save_address(456, "Москва, Петровка, 1")
         self.assertEqual(self.database.get_address(456), "Москва, Петровка, 1")
 
+    def test_save_catalog_offer_writes_product_and_address_price(self):
+        product = self.make_product()
+        self.assertTrue(self.database.save_catalog_offer(product))
+        self.assertFalse(self.database.save_catalog_offer(product))
+        catalog = self.database.search_catalog_products(
+            provider="perekrestok", query="Молоко"
+        )
+        history = self.database.get_price_history(
+            "perekrestok", "sku-1", "Москва"
+        )
+        self.assertEqual(len(catalog), 1)
+        self.assertEqual(catalog[0]["name"], "Молоко 1 л")
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["price"], Decimal("99.90"))
+
+    def test_save_catalog_offer_rejects_missing_address(self):
+        product = self.make_product(address=None)
+        with self.assertRaises(ValueError):
+            self.database.save_catalog_offer(product)
+        self.assertEqual(
+            self.database.search_catalog_products(provider="perekrestok"), []
+        )
+
     def test_catalog_product_can_be_inserted_and_searched(self):
         self.database.upsert_catalog_product(
             "perekrestok", "sku-1", "Молоко 3,2% 1 л",
