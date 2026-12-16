@@ -29,7 +29,7 @@ MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
                 "awaiting_basket_quantity", "awaiting_search",
                 "awaiting_product_selection", "awaiting_product_quantity",
-                "awaiting_category_selection")
+                "awaiting_category_selection", "awaiting_catalog_import")
 
 
 def keyboard():
@@ -236,7 +236,8 @@ def setup_handlers(
         clear_pending(context)
         await update.effective_message.reply_text(
             "Укажите адрес доставки, затем выберите раздел в меню. "
-            "Корзину можно наполнять вручную. Каталоги магазинов ещё не подключены.",
+            "Статус источника данных доступен в разделе «Статус каталога». "
+            "Корзину можно наполнять вручную.",
             reply_markup=keyboard(),
         )
 
