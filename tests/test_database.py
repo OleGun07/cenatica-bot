@@ -68,6 +68,56 @@ class DatabaseTests(unittest.TestCase):
         self.database.save_address(456, "Москва, Петровка, 1")
         self.assertEqual(self.database.get_address(456), "Москва, Петровка, 1")
 
+    def test_catalog_product_can_be_inserted_and_searched(self):
+        self.database.upsert_catalog_product(
+            "perekrestok", "sku-1", "Молоко 3,2% 1 л",
+            brand="Домик в деревне", quantity="1 л",
+            category_id="milk", category_name="Молочные продукты",
+        )
+        rows = self.database.search_catalog_products("Молоко", provider="perekrestok")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["external_id"], "sku-1")
+        self.assertEqual(rows[0]["brand"], "Домик в деревне")
+
+    def test_catalog_product_refresh_preserves_first_seen(self):
+        self.database.upsert_catalog_product(
+            "perekrestok", "sku-1", "Молоко", observed_at="2026-12-15T10:00:00+00:00"
+        )
+        self.database.upsert_catalog_product(
+            "perekrestok", "sku-1", "Молоко 1 л", observed_at="2026-12-16T10:00:00+00:00"
+        )
+        row = self.database.search_catalog_products(provider="perekrestok")[0]
+        self.assertEqual(row["first_seen_at"], "2026-12-15T10:00:00+00:00")
+        self.assertEqual(row["last_seen_at"], "2026-12-16T10:00:00+00:00")
+        self.assertEqual(row["name"], "Молоко 1 л")
+
+    def test_catalog_search_paginates_and_filters_category(self):
+        self.database.upsert_catalog_product(
+            "perekrestok", "sku-1", "Молоко", category_id="milk"
+        )
+        self.database.upsert_catalog_product(
+            "perekrestok", "sku-2", "Хлеб", category_id="bread"
+        )
+        rows = self.database.search_catalog_products(category_id="milk", limit=1, offset=0)
+        self.assertEqual([row["external_id"] for row in rows], ["sku-1"])
+
+    def test_catalog_sync_run_records_completeness(self):
+        run_id = self.database.start_catalog_sync(
+            "perekrestok", "Москва, Строгинский бульвар, 1",
+            "2026-12-16T10:00:00+00:00",
+        )
+        self.database.finish_catalog_sync(
+            run_id, finished_at="2026-12-16T10:05:00+00:00",
+            pages_read=12, products_seen=420, unique_products=415,
+            complete=True, stopped_reason="end_of_catalog",
+        )
+        latest = self.database.get_latest_catalog_sync(
+            "perekrestok", "Москва, Строгинский бульвар, 1"
+        )
+        self.assertEqual(latest["unique_products"], 415)
+        self.assertEqual(latest["complete"], 1)
+        self.assertEqual(latest["stopped_reason"], "end_of_catalog")
+
     def test_product_identity_mapping_can_be_saved_and_resolved(self):
         self.database.register_product_identity(
             "Shop A", "sku-100", "milk-brand-a-1l"
