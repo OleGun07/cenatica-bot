@@ -805,6 +805,48 @@ class Database:
                 break
         return results
 
+    def list_public_discounts(
+        self, *, provider: str | None = None, limit: int = 20
+    ) -> list[dict]:
+        """Return latest public observations with a strictly lower current price."""
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        params: list = []
+        provider_clause = ""
+        if provider:
+            provider_clause = " AND p.provider = ?"
+            params.append(provider.strip())
+        sql = f"""
+            SELECT p.provider, p.external_id, p.name, p.price, p.old_price,
+                   p.quantity, p.availability, p.discount_text, p.source_url,
+                   p.observed_at, p.address_scope
+            FROM public_catalog_observations AS p
+            WHERE p.address_scope = 'unscoped'{provider_clause}
+              AND p.old_price IS NOT NULL
+              AND CAST(p.old_price AS REAL) > CAST(p.price AS REAL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM public_catalog_observations AS newer
+                  WHERE newer.provider = p.provider
+                    AND newer.external_id = p.external_id
+                    AND newer.observed_at > p.observed_at
+              )
+            ORDER BY
+              (CAST(p.old_price AS REAL) - CAST(p.price AS REAL)) DESC,
+              p.name COLLATE NOCASE
+            LIMIT ?
+        """
+        params.append(limit)
+        with closing(self.connect()) as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [
+            {
+                **dict(row),
+                "price": Decimal(row["price"]),
+                "old_price": Decimal(row["old_price"]),
+            }
+            for row in rows
+        ]
+
     def get_price_tracking(self, telegram_id: int, *, active_only: bool = True) -> list[dict]:
         """List a user's price rules, newest first."""
         query = """
