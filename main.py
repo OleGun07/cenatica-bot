@@ -14,6 +14,7 @@ from config import Settings
 from database import Database
 from providers.sqlite_catalog import SQLiteCatalogProvider
 from handlers import keyboard, setup_handlers
+from seed_public_promotions import load_seed_public_promotions
 from price_alerts import deliver_pending_price_alerts
 from webapp_security import validate_telegram_init_data
 
@@ -30,6 +31,8 @@ async def run() -> None:
     settings = Settings.from_env()
     database = Database(settings.database_path)
     database.initialize()
+    seeded = load_seed_public_promotions(database)
+    logger.info("Loaded %s bundled public promotion records", seeded)
     catalog = Catalog([SQLiteCatalogProvider(database)])
 
     telegram_app = Application.builder().token(settings.bot_token).build()
