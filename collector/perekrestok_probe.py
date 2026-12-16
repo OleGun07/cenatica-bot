@@ -25,7 +25,6 @@ from playwright.async_api import (
 
 START_URL = "https://www.perekrestok.ru/"
 DELIVERY_ADDRESS = "Москва, Строгинский бульвар, 1"
-ADDRESS_PARTS = ("строгинский", "1")
 PRICE_RE = re.compile(r"(?<!\d)(\d[\d\s\u00a0]*(?:[,.]\d{1,2})?)\s*₽")
 BLOCK_RE = re.compile(
     r"captcha|капч|проверка браузера|доступ ограничен|unusual traffic|access denied|проблемы со связью|проверьте настройки интернета|service_connect@x5",
@@ -40,36 +39,6 @@ async def visible_text(locator: Locator, limit: int = 500) -> str:
     except Exception:
         pass
     return ""
-
-
-async def inspect_controls(page: Page) -> dict[str, list[dict[str, str]]]:
-    fields: list[dict[str, str]] = []
-    for index, field in enumerate(await page.locator("input:visible, textarea:visible").all()):
-        try:
-            fields.append({
-                "index": str(index),
-                "tag": await field.evaluate("(el) => el.tagName.toLowerCase()"),
-                "type": (await field.get_attribute("type") or ""),
-                "placeholder": (await field.get_attribute("placeholder") or ""),
-                "aria_label": (await field.get_attribute("aria-label") or ""),
-                "name": (await field.get_attribute("name") or ""),
-            })
-        except Exception:
-            continue
-
-    buttons: list[dict[str, str]] = []
-    for button in (await page.locator("button:visible, [role=button]:visible, a:visible").all())[:80]:
-        try:
-            text = (await button.inner_text(timeout=700)).strip()
-            if text:
-                buttons.append({
-                    "tag": await button.evaluate("(el) => el.tagName.toLowerCase()"),
-                    "text": text[:100],
-                    "aria_label": (await button.get_attribute("aria-label") or "")[:100],
-                })
-        except Exception:
-            continue
-    return {"inputs": fields[:30], "buttons": buttons[:50]}
 
 
 async def click_text_candidate(page: Page, labels: list[str]) -> str | None:
@@ -160,7 +129,7 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
         "[class*=autocomplete]:visible",
     ]:
         try:
-            for item in await page.locator(selector).all()[:20]:
+            for item in (await page.locator(selector).all())[:20]:
                 text = await visible_text(item, 220)
                 if text and text not in suggestion_texts:
                     suggestion_texts.append(text)
@@ -172,7 +141,7 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
     selected_suggestion = False
     options = page.locator("[role=option]:visible, li:visible, [class*=suggest]:visible, [class*=Suggest]:visible")
     try:
-        for option in await options.all()[:40]:
+        for option in (await options.all())[:40]:
             text = await visible_text(option, 300)
             normalized = text.casefold().replace("ё", "е")
             if "строгин" in normalized and re.search(r"(^|\D)1($|\D)", normalized):
