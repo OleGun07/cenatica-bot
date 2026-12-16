@@ -402,7 +402,7 @@ class Database:
 
     def search_address_offers(
         self, address: str, *, query: str = "", provider: str | None = None,
-        limit: int = 100, offset: int = 0,
+        category_id: str | None = None, limit: int = 100, offset: int = 0,
     ) -> list[dict]:
         """Return the newest stored offer per SKU for one exact address."""
         address = address.strip()
@@ -418,6 +418,9 @@ class Database:
         if provider:
             clauses.append("p.provider = ?")
             params.append(provider.strip())
+        if category_id:
+            clauses.append("p.category_id = ?")
+            params.append(category_id.strip())
         where = " AND ".join(clauses)
         sql = f"""
             SELECT p.provider, p.external_id, p.name, p.brand, p.quantity,
@@ -454,6 +457,44 @@ class Database:
             }
             for row in rows
         ]
+
+    def list_address_categories(
+        self, address: str, *, provider: str | None = None
+    ) -> list[dict]:
+        """List categories that have at least one stored offer for this address."""
+        address = address.strip()
+        if not address:
+            raise ValueError("address is required")
+        clauses = ["o.address = ?", "p.category_id IS NOT NULL", "p.category_name IS NOT NULL"]
+        params: list = [address]
+        if provider:
+            clauses.append("p.provider = ?")
+            params.append(provider.strip())
+        where = " AND ".join(clauses)
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                f"""
+                SELECT p.category_id, p.category_name, COUNT(DISTINCT p.external_id) AS product_count
+                FROM catalog_products AS p
+                JOIN price_observations AS o
+                  ON o.provider = p.provider AND o.external_id = p.external_id
+                JOIN (
+                    SELECT provider, external_id, address, MAX(observed_at) AS latest
+                    FROM price_observations
+                    WHERE address = ?
+                    GROUP BY provider, external_id, address
+                ) AS latest
+                  ON latest.provider = o.provider
+                 AND latest.external_id = o.external_id
+                 AND latest.address = o.address
+                 AND latest.latest = o.observed_at
+                WHERE {where}
+                GROUP BY p.category_id, p.category_name
+                ORDER BY p.category_name COLLATE NOCASE
+                """,
+                (address, *params),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_price_history(
         self, provider: str, external_id: str, address: str, *, limit: int = 100
