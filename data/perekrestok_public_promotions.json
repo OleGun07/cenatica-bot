@@ -1,0 +1,186 @@
+{
+  "source_url": "https://www.perekrestok.ru/cat/promo/1",
+  "observed_at": "2026-12-16T00:00:00+03:00",
+  "products": [
+    {
+      "id": "public-snapshot-potato-washed",
+      "name": "Картофель мытый",
+      "price": "79.99",
+      "old_price": null,
+      "quantity": "1 кг",
+      "discount_text": "-31% от 2 кг",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-potato-selected",
+      "name": "Картофель крупный отборный",
+      "price": "79.99",
+      "old_price": "99.99",
+      "quantity": "1 кг",
+      "discount_text": "-20%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-mandarin-mini",
+      "name": "Мандарины мини Китай",
+      "price": "219.99",
+      "old_price": "269.99",
+      "quantity": "1 кг",
+      "discount_text": "-18%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-tomato-flamenco",
+      "name": "Томаты Flamenco сливовидные красные",
+      "price": "189.99",
+      "old_price": "229.99",
+      "quantity": "450 г",
+      "discount_text": "-17%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-gherkin",
+      "name": "Огурцы корнишоны",
+      "price": "219.99",
+      "old_price": "259.99",
+      "quantity": "300 г",
+      "discount_text": "-15%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-indilight-ham",
+      "name": "Ветчина Индилайт Филе грудки индейки варёная",
+      "price": "129.99",
+      "old_price": "239.98",
+      "quantity": "120 г",
+      "discount_text": "-45%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-seasonal-apples",
+      "name": "Яблоки сезонные Липецкая область",
+      "price": "79.99",
+      "old_price": "129.99",
+      "quantity": "1 кг",
+      "discount_text": "-38%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-dobry-cola",
+      "name": "Напиток газированный Добрый Cola без сахара",
+      "price": "149.99",
+      "old_price": "189.99",
+      "quantity": "1,5 л",
+      "discount_text": "-21%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-domik-milk",
+      "name": "Молоко Домик в деревне безлактозное 1,8%",
+      "price": "109.99",
+      "old_price": "139.99",
+      "quantity": "950 г",
+      "discount_text": "-21%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-mol-z-tvorog",
+      "name": "Творог 5% Молочный знак",
+      "price": "69.99",
+      "old_price": "81.99",
+      "quantity": "180 г",
+      "discount_text": "-14%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-econiva-butter",
+      "name": "Масло сливочное ЭкоНива 82,5%",
+      "price": "159.99",
+      "old_price": "229.99",
+      "quantity": "180 г",
+      "discount_text": "-30%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-botanika-cucumber",
+      "name": "Огурцы Ботаника фасованные",
+      "price": "169.99",
+      "old_price": "259.99",
+      "quantity": "420 г",
+      "discount_text": "-34%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-snickers-super",
+      "name": "Батончик Snickers Super",
+      "price": "79.99",
+      "old_price": "124.99",
+      "quantity": "80 г",
+      "discount_text": "-36%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-oranges",
+      "name": "Апельсины",
+      "price": "139.99",
+      "old_price": "179.99",
+      "quantity": "1 кг",
+      "discount_text": "-22%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-marketfresh-mushrooms",
+      "name": "Шампиньоны Маркет Fresh",
+      "price": "169.99",
+      "old_price": "199.99",
+      "quantity": "400 г",
+      "discount_text": "-15%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-russkoe-more-crab",
+      "name": "Крабовые палочки Русское море охлаждённые",
+      "price": "99.99",
+      "old_price": "139.99",
+      "quantity": "200 г",
+      "discount_text": "-28%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-parmalat-milk",
+      "name": "Молоко Parmalat ультрапастеризованное 3,5%",
+      "price": "139.99",
+      "old_price": "184.99",
+      "quantity": "1 л",
+      "discount_text": "-24%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-papia-paper",
+      "name": "Туалетная бумага Papia Балийский цветок 3 слоя",
+      "price": "214.99",
+      "old_price": "319.99",
+      "quantity": "8 шт.",
+      "discount_text": "-32%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-pork",
+      "name": "Свинина духовая",
+      "price": "339.99",
+      "old_price": "469.99",
+      "quantity": "1 кг",
+      "discount_text": "-27%",
+      "availability": "В наличии много"
+    },
+    {
+      "id": "public-snapshot-king-prawns",
+      "name": "Креветки королевские 50/70 замороженные неразделанные",
+      "price": "499.99",
+      "old_price": "799.99",
+      "quantity": "1 кг",
+      "discount_text": "-37%",
+      "availability": "В наличии много"
+    }
+  ]
+}
