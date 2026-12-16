@@ -95,6 +95,38 @@ class Database:
                         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         PRIMARY KEY(provider, external_id)
                     );
+                    CREATE TABLE IF NOT EXISTS catalog_products (
+                        provider TEXT NOT NULL,
+                        external_id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        brand TEXT,
+                        quantity TEXT,
+                        category_id TEXT,
+                        category_name TEXT,
+                        product_url TEXT,
+                        currency TEXT NOT NULL DEFAULT 'RUB',
+                        first_seen_at TEXT NOT NULL,
+                        last_seen_at TEXT NOT NULL,
+                        PRIMARY KEY(provider, external_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_catalog_products_name
+                    ON catalog_products(name);
+                    CREATE INDEX IF NOT EXISTS idx_catalog_products_category
+                    ON catalog_products(provider, category_id);
+                    CREATE TABLE IF NOT EXISTS catalog_sync_runs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        provider TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        started_at TEXT NOT NULL,
+                        finished_at TEXT,
+                        pages_read INTEGER NOT NULL DEFAULT 0,
+                        products_seen INTEGER NOT NULL DEFAULT 0,
+                        unique_products INTEGER NOT NULL DEFAULT 0,
+                        complete INTEGER NOT NULL DEFAULT 0,
+                        stopped_reason TEXT NOT NULL DEFAULT 'running'
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_catalog_sync_address
+                    ON catalog_sync_runs(provider, address, started_at);
                     """
                 )
                 favorite_columns = {
@@ -121,6 +153,107 @@ class Database:
                         connection.execute(
                             f"ALTER TABLE price_tracking ADD COLUMN {column} {definition}"
                         )
+
+    def upsert_catalog_product(
+        self, provider: str, external_id: str, name: str, *,
+        brand: str | None = None, quantity: str | None = None,
+        category_id: str | None = None, category_name: str | None = None,
+        product_url: str | None = None, currency: str = "RUB",
+        observed_at: str | None = None,
+    ) -> None:
+        """Insert or refresh one retailer SKU without overwriting first_seen_at."""
+        values = [provider, external_id, name]
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("provider, external_id and name must not be empty")
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("currency must be a three-letter code")
+        timestamp = observed_at or __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ).isoformat()
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO catalog_products
+                    (provider, external_id, name, brand, quantity, category_id,
+                     category_name, product_url, currency, first_seen_at, last_seen_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(provider, external_id) DO UPDATE SET
+                        name=excluded.name, brand=excluded.brand,
+                        quantity=excluded.quantity, category_id=excluded.category_id,
+                        category_name=excluded.category_name, product_url=excluded.product_url,
+                        currency=excluded.currency, last_seen_at=excluded.last_seen_at
+                    """,
+                    (provider.strip(), external_id.strip(), name.strip(), brand, quantity,
+                     category_id, category_name, product_url, currency.upper(),
+                     timestamp, timestamp),
+                )
+
+    def search_catalog_products(
+        self, query: str = "", *, provider: str | None = None,
+        category_id: str | None = None, limit: int = 100, offset: int = 0,
+    ) -> list[dict]:
+        """Search the product master catalog; offer prices remain address-scoped."""
+        if limit < 1 or limit > 500 or offset < 0:
+            raise ValueError("invalid pagination")
+        clauses, params = [], []
+        if query.strip():
+            clauses.append("name LIKE ?")
+            params.append("%" + query.strip() + "%")
+        if provider:
+            clauses.append("provider = ?")
+            params.append(provider.strip())
+        if category_id:
+            clauses.append("category_id = ?")
+            params.append(category_id.strip())
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM catalog_products" + where +
+                " ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def start_catalog_sync(self, provider: str, address: str, started_at: str) -> int:
+        if not provider.strip() or not address.strip() or not started_at.strip():
+            raise ValueError("provider, address and started_at are required")
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """INSERT INTO catalog_sync_runs
+                    (provider, address, started_at) VALUES (?, ?, ?)""",
+                    (provider.strip(), address.strip(), started_at),
+                )
+                return int(cursor.lastrowid)
+
+    def finish_catalog_sync(
+        self, run_id: int, *, finished_at: str, pages_read: int,
+        products_seen: int, unique_products: int, complete: bool,
+        stopped_reason: str,
+    ) -> None:
+        if min(pages_read, products_seen, unique_products) < 0:
+            raise ValueError("sync counters cannot be negative")
+        with closing(self.connect()) as connection:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE catalog_sync_runs SET finished_at=?, pages_read=?,
+                    products_seen=?, unique_products=?, complete=?, stopped_reason=?
+                    WHERE id=?""",
+                    (finished_at, pages_read, products_seen, unique_products,
+                     int(complete), stopped_reason, run_id),
+                )
+                if cursor.rowcount == 0:
+                    raise ValueError("unknown catalog sync run")
+
+    def get_latest_catalog_sync(self, provider: str, address: str) -> dict | None:
+        with closing(self.connect()) as connection:
+            row = connection.execute(
+                """SELECT * FROM catalog_sync_runs WHERE provider=? AND address=?
+                ORDER BY id DESC LIMIT 1""",
+                (provider.strip(), address.strip()),
+            ).fetchone()
+        return dict(row) if row else None
 
     def register_product_identity(
         self, provider: str, external_id: str, canonical_id: str
