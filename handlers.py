@@ -261,8 +261,8 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                         f"{index}. {category['category_name']} "
                         f"({category['product_count']} товаров)"
                     )
-                lines.append("\\nОтправьте номер категории.")
-                await message.reply_text("\\n".join(lines), reply_markup=keyboard())
+                lines.append("\nОтправьте номер категории.")
+                await message.reply_text("\n".join(lines), reply_markup=keyboard())
                 return
 
             if text == "Найти товар":
@@ -331,11 +331,11 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
             ]
             for index, product in enumerate(products, start=1):
                 lines.append(
-                    f"{index}. {product.name}\\n"
+                    f"{index}. {product.name}\n"
                     f"{product.provider}: {product.price} {product.currency}"
                 )
             context.user_data["awaiting_product_selection"] = True
-            await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
+            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
 
         if context.user_data.pop("awaiting_product_selection", False):
