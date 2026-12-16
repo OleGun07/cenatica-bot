@@ -35,15 +35,15 @@ class BasketServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_exactly_mapped_offers_are_used(self):
         shop_a = FakeProvider("Shop A", [
             Product("Shop A", "milk-sku", "Milk", Decimal("80"),
-                    availability=Availability.IN_STOCK),
+                    availability=Availability.IN_STOCK, address="Moscow"),
             Product("Shop A", "bread-sku", "Bread", Decimal("40"),
-                    availability=Availability.IN_STOCK),
+                    availability=Availability.IN_STOCK, address="Moscow"),
             Product("Shop A", "unknown", "Unmapped", Decimal("1"),
-                    availability=Availability.IN_STOCK),
+                    availability=Availability.IN_STOCK, address="Moscow"),
         ])
         shop_b = FakeProvider("Shop B", [
             Product("Shop B", "milk-2", "Milk", Decimal("75"),
-                    availability=Availability.IN_STOCK),
+                    availability=Availability.IN_STOCK, address="Moscow"),
         ])
         results = await compare_saved_basket(
             self.database, Catalog([shop_a, shop_b]), 7, "Moscow"
@@ -58,7 +58,7 @@ class BasketServiceTests(unittest.IsolatedAsyncioTestCase):
         self.database.add_basket_item(7, "milk", "1")
         provider = FakeProvider("Shop A", [
             Product("Shop A", "milk-sku", "Milk", Decimal("80"),
-                    availability=Availability.IN_STOCK),
+                    availability=Availability.IN_STOCK, address="Moscow"),
         ])
         results = await compare_saved_basket(
             self.database, Catalog([provider]), 7, "Moscow"
