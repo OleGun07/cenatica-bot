@@ -40,6 +40,16 @@ class ProductDisplayTests(unittest.TestCase):
         self.assertNotIn("Публичная скидка", message)
         self.assertNotIn("экономия", message)
 
+    def test_multi_buy_offer_shows_condition_and_per_unit_savings(self):
+        product = self.make_product(
+            discount_kind=DiscountKind.MULTIBUY,
+            discount_eligibility="от 2 штук",
+        )
+        message = format_offer(product, 1, show_discount=True)
+        self.assertIn("Условие предложения: от 2 штук", message)
+        self.assertIn("Многотоварная скидка", message)
+        self.assertIn("экономия 30.00 ₽ за единицу", message)
+
     def test_unknown_package_size_has_no_unit_price(self):
         product = self.make_product(quantity="набор")
         self.assertIsNone(unit_price_text(product))
