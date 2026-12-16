@@ -53,7 +53,9 @@ def is_comparable(
         return False
     if product.availability != Availability.IN_STOCK:
         return False
-    if product.address and product.address.strip().casefold() != address.strip().casefold():
+    requested_address = address.strip().casefold()
+    offer_address = product.address.strip().casefold() if product.address else ""
+    if not requested_address or not offer_address or offer_address != requested_address:
         return False
     if not include_restricted and product.discount_kind in RESTRICTED_DISCOUNTS:
         return False
