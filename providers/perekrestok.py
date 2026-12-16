@@ -65,7 +65,8 @@ def parse_product(
     """Normalize one item using caller-supplied payload field names.
 
     Required field_map keys: id, name, price. Optional: old_price, quantity,
-    url, availability, discount_kind, discount_eligibility.
+    url, availability, discount_kind, discount_eligibility, brand, category_id,
+    category_name.
     """
     fields = {
         "id": "id",
@@ -77,6 +78,9 @@ def parse_product(
         "availability": "availability",
         "discount_kind": "discount_kind",
         "discount_eligibility": "discount_eligibility",
+        "brand": "brand",
+        "category_id": "category_id",
+        "category_name": "category_name",
     }
     if field_map:
         fields.update(field_map)
@@ -116,6 +120,18 @@ def parse_product(
         discount_eligibility=(
             str(item[fields["discount_eligibility"]]).strip()
             if item.get(fields["discount_eligibility"]) not in (None, "") else None
+        ),
+        brand=(
+            str(item[fields["brand"]]).strip()
+            if item.get(fields["brand"]) not in (None, "") else None
+        ),
+        category_id=(
+            str(item[fields["category_id"]]).strip()
+            if item.get(fields["category_id"]) not in (None, "") else None
+        ),
+        category_name=(
+            str(item[fields["category_name"]]).strip()
+            if item.get(fields["category_name"]) not in (None, "") else None
         ),
     )
 
