@@ -13,9 +13,17 @@ class SQLiteCatalogProvider:
         self.database = database
         self.provider = provider
 
-    async def search(self, query: str, address: str) -> list[Product]:
+    async def search(
+        self, query: str, address: str, category_id: str | None = None
+    ) -> list[Product]:
         rows = self.database.search_address_offers(
-            address, query=query, provider=self.provider, limit=500
+            address, query=query, provider=self.provider,
+            category_id=category_id, limit=500
+        )
+
+    def categories(self, address: str) -> list[dict]:
+        return self.database.list_address_categories(
+            address, provider=self.provider
         )
         products = []
         for row in rows:
