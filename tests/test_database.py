@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from database import Database
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from providers.base import Availability, DiscountKind, Product
@@ -39,6 +39,28 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(self.database.record_price_observation(product))
         self.assertFalse(self.database.record_price_observation(product))
         self.assertEqual(len(self.database.get_price_history("perekrestok", "sku-1", "Москва")), 1)
+
+    def test_latest_offer_uses_actual_time_across_timezone_offsets(self):
+        address = "Москва, Строгинский бульвар, 1"
+        earlier = self.make_product(
+            price="100",
+            address=address,
+            observed_at=datetime(
+                2026, 12, 16, 12, 0,
+                tzinfo=timezone(timedelta(hours=3)),
+            ),
+        )
+        later = self.make_product(
+            price="90",
+            address=address,
+            observed_at=datetime(2026, 12, 16, 9, 30, tzinfo=timezone.utc),
+        )
+        self.database.save_catalog_offer(earlier)
+        self.database.save_catalog_offer(later)
+        rows = self.database.search_address_offers(address)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price"], Decimal("90"))
+        self.assertTrue(rows[0]["observed_at"].endswith("+00:00"))
 
     def test_price_history_is_isolated_by_exact_address(self):
         self.database.record_price_observation(self.make_product(address="Москва, дом 1"))
