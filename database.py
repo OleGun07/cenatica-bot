@@ -382,6 +382,60 @@ class Database:
             ).fetchone()
         return int(row["id"]) if row else None
 
+    def search_address_offers(
+        self, address: str, *, query: str = "", provider: str | None = None,
+        limit: int = 100, offset: int = 0,
+    ) -> list[dict]:
+        """Return the newest stored offer per SKU for one exact address."""
+        address = address.strip()
+        if not address:
+            raise ValueError("address is required")
+        if limit < 1 or limit > 500 or offset < 0:
+            raise ValueError("invalid pagination")
+        clauses = ["o.address = ?"]
+        params: list = [address]
+        if query.strip():
+            clauses.append("p.name LIKE ?")
+            params.append("%" + query.strip() + "%")
+        if provider:
+            clauses.append("p.provider = ?")
+            params.append(provider.strip())
+        where = " AND ".join(clauses)
+        sql = f"""
+            SELECT p.provider, p.external_id, p.name, p.quantity, p.product_url,
+                   p.currency, o.address, o.price, o.old_price, o.availability,
+                   o.discount_kind, o.observed_at
+            FROM catalog_products AS p
+            JOIN price_observations AS o
+              ON o.provider = p.provider AND o.external_id = p.external_id
+            JOIN (
+                SELECT provider, external_id, address, MAX(observed_at) AS latest
+                FROM price_observations
+                WHERE address = ?
+                GROUP BY provider, external_id, address
+            ) AS latest
+              ON latest.provider = o.provider
+             AND latest.external_id = o.external_id
+             AND latest.address = o.address
+             AND latest.latest = o.observed_at
+            WHERE {where}
+            ORDER BY p.name COLLATE NOCASE
+            LIMIT ? OFFSET ?
+        """
+        with closing(self.connect()) as connection:
+            rows = connection.execute(
+                sql, (address, *params, limit, offset)
+            ).fetchall()
+        return [
+            {
+                **dict(row),
+                "price": Decimal(row["price"]),
+                "old_price": Decimal(row["old_price"])
+                if row["old_price"] is not None else None,
+            }
+            for row in rows
+        ]
+
     def get_price_history(
         self, provider: str, external_id: str, address: str, *, limit: int = 100
     ) -> list[dict]:
