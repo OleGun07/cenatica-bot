@@ -72,6 +72,21 @@ class PerekrestokParserTests(unittest.TestCase):
         )
         self.assertEqual(product.discount_kind, DiscountKind.PERSONAL)
 
+    def test_multi_buy_discount_is_parsed_with_its_condition(self):
+        product = parse_product(
+            {
+                "id": "sku-multi",
+                "name": "Йогурт",
+                "price": "80",
+                "old_price": "100",
+                "discount_kind": "multi-buy",
+                "discount_eligibility": "от 2 шт.",
+            },
+            address="Москва",
+        )
+        self.assertEqual(product.discount_kind, DiscountKind.MULTIBUY)
+        self.assertEqual(product.discount_eligibility, "от 2 шт.")
+
     def test_old_price_without_discount_classification_is_not_assumed_to_be_sale(self):
         product = parse_product(
             {"id": "1", "name": "Сыр", "price": 100, "old_price": 120},
