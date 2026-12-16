@@ -2,7 +2,10 @@ import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from catalog_ingestion import CatalogPage, ingest_full_catalog
+from catalog_ingestion import CatalogPage, ingest_full_catalog, sync_full_catalog
+from database import Database
+import tempfile
+from pathlib import Path
 from providers.base import Availability, Product
 
 
@@ -27,6 +30,33 @@ class CatalogIngestionTests(unittest.IsolatedAsyncioTestCase):
             address=address,
             observed_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
         )
+
+    async def test_sync_full_catalog_persists_offers_and_completion(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(str(Path(temp_dir) / "cenatica.db"))
+            database.initialize()
+            source = FakePagedSource([
+                CatalogPage([self.make_product("milk-1")], None)
+            ])
+            result = await sync_full_catalog(
+                source, database, "perekrestok",
+                "Москва, Строгинский бульвар, 1",
+            )
+            self.assertTrue(result.complete)
+            products = database.search_catalog_products(
+                provider="perekrestok"
+            )
+            prices = database.get_price_history(
+                "perekrestok", "milk-1",
+                "Москва, Строгинский бульвар, 1",
+            )
+            sync = database.get_latest_catalog_sync(
+                "perekrestok", "Москва, Строгинский бульвар, 1"
+            )
+            self.assertEqual(len(products), 1)
+            self.assertEqual(len(prices), 1)
+            self.assertEqual(sync["complete"], 1)
+            self.assertEqual(sync["stopped_reason"], "end_of_catalog")
 
     async def test_reads_all_pages_until_explicit_end(self):
         source = FakePagedSource([
