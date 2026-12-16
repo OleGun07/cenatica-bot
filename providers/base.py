@@ -80,6 +80,8 @@ class Product:
 class CatalogProvider(Protocol):
     name: str
 
-    async def search(self, query: str, address: str) -> list[Product]:
-        """Return verified offers available for the supplied address."""
+    async def search(
+        self, query: str, address: str, category_id: str | None = None
+    ) -> list[Product]:
+        """Return verified offers available for the supplied address and category."""
         ...
