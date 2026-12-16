@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
     ["Категории", "Найти товар"],
+    ["Публичный каталог"],
     ["Статус каталога"],
     ["Корзина"],
     ["Добавить в корзину", "Изменить количество"],
@@ -29,7 +30,7 @@ MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
                 "awaiting_basket_quantity", "awaiting_search",
                 "awaiting_product_selection", "awaiting_product_quantity",
-                "awaiting_category_selection", "awaiting_catalog_import")
+                "awaiting_category_selection", "awaiting_catalog_import", "awaiting_public_catalog_search")
 
 
 def keyboard():
@@ -391,6 +392,16 @@ def setup_handlers(
                 )
                 return
 
+            if text == "Публичный каталог":
+                context.user_data["awaiting_public_catalog_search"] = True
+                await message.reply_text(
+                    "Введите название товара для поиска в публичном каталоге «Перекрёстка».\n"
+                    "Например: творог 5% или яблоки.\n\n"
+                    "Важно: эти сведения получены из публичного каталога и не подтверждают "
+                    "цену или наличие для адреса доставки 7к1."
+                )
+                return
+
             if text == "Категории":
                 categories = catalog.categories(address)
                 if not categories:
@@ -502,6 +513,37 @@ def setup_handlers(
                 await message.reply_text("Отслеживание станет доступно после подключения источников цен.")
                 return
             await message.reply_text(services_unavailable_text())
+            return
+
+        if context.user_data.pop("awaiting_public_catalog_search", False):
+            rows = database.search_public_catalog(text, provider="perekrestok", limit=10)
+            if not rows:
+                await message.reply_text(
+                    "По запросу ничего не найдено в загруженных публичных снимках. "
+                    "Автоматическое обновление полного каталога пока не подключено.",
+                    reply_markup=keyboard(),
+                )
+                return
+            lines = [
+                "Результаты публичного каталога «Перекрёстка»:",
+                "Цены и наличие не подтверждены для адреса доставки 7к1."
+            ]
+            for index, item in enumerate(rows, start=1):
+                line = f"{index}. {item['name']}"
+                if item.get("quantity"):
+                    line += f" — {item['quantity']}"
+                line += f"\nЦена в источнике: {item['price']:.2f} ₽"
+                if item.get("old_price") and item["old_price"] > item["price"]:
+                    line += f" (ранее {item['old_price']:.2f} ₽)"
+                if item.get("discount_text"):
+                    line += f"\nАкция: {item['discount_text']}"
+                if item.get("availability"):
+                    line += f"\nНаличие в источнике: {item['availability']}"
+                line += f"\nСнимок: {item['observed_at']}"
+                if item.get("source_url"):
+                    line += f"\nИсточник: {item['source_url']}"
+                lines.append(line)
+            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
 
         if context.user_data.pop("awaiting_category_selection", False):
