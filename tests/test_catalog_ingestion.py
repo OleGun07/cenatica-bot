@@ -1,0 +1,107 @@
+import unittest
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from catalog_ingestion import CatalogPage, ingest_full_catalog
+from providers.base import Availability, Product
+
+
+class FakePagedSource:
+    def __init__(self, pages):
+        self.pages = list(pages)
+        self.calls = []
+
+    async def fetch_catalog_page(self, address, cursor):
+        self.calls.append((address, cursor))
+        return self.pages[len(self.calls) - 1]
+
+
+class CatalogIngestionTests(unittest.IsolatedAsyncioTestCase):
+    def make_product(self, sku, address="Москва, Строгинский бульвар, 1"):
+        return Product(
+            provider="perekrestok",
+            external_id=sku,
+            name=f"Товар {sku}",
+            price=Decimal("100"),
+            availability=Availability.IN_STOCK,
+            address=address,
+            observed_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+
+    async def test_reads_all_pages_until_explicit_end(self):
+        source = FakePagedSource([
+            CatalogPage([self.make_product("1")], "page-2"),
+            CatalogPage([self.make_product("2")], None),
+        ])
+        saved = []
+        result = await ingest_full_catalog(
+            source, "Москва, Строгинский бульвар, 1", saved.append
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(result.stopped_reason, "end_of_catalog")
+        self.assertEqual(result.pages_read, 2)
+        self.assertEqual(result.unique_products, 2)
+        self.assertEqual([p.external_id for p in saved], ["1", "2"])
+        self.assertEqual(
+            source.calls,
+            [
+                ("Москва, Строгинский бульвар, 1", None),
+                ("Москва, Строгинский бульвар, 1", "page-2"),
+            ],
+        )
+
+    async def test_duplicate_skus_across_pages_are_saved_once(self):
+        source = FakePagedSource([
+            CatalogPage([self.make_product("1")], "next"),
+            CatalogPage([self.make_product("1"), self.make_product("2")], None),
+        ])
+        saved = []
+        result = await ingest_full_catalog(
+            source, "Москва, Строгинский бульвар, 1", saved.append
+        )
+        self.assertEqual(result.products_seen, 2)
+        self.assertEqual([p.external_id for p in saved], ["1", "2"])
+
+    async def test_page_limit_does_not_claim_catalog_is_complete(self):
+        source = FakePagedSource([
+            CatalogPage([self.make_product("1")], "page-2"),
+            CatalogPage([self.make_product("2")], "page-3"),
+        ])
+        result = await ingest_full_catalog(
+            source, "Москва, Строгинский бульвар, 1", lambda _: None, max_pages=2
+        )
+        self.assertFalse(result.complete)
+        self.assertEqual(result.stopped_reason, "page_limit_reached")
+
+    async def test_repeated_cursor_stops_without_claiming_completeness(self):
+        source = FakePagedSource([
+            CatalogPage([self.make_product("1")], "same"),
+            CatalogPage([self.make_product("2")], "same"),
+        ])
+        result = await ingest_full_catalog(
+            source, "Москва, Строгинский бульвар, 1", lambda _: None
+        )
+        self.assertFalse(result.complete)
+        self.assertEqual(result.stopped_reason, "repeated_cursor")
+
+    async def test_rejects_products_for_another_address(self):
+        source = FakePagedSource([
+            CatalogPage([self.make_product("1", "Москва, Тверская, 1")], None)
+        ])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            await ingest_full_catalog(
+                source, "Москва, Строгинский бульвар, 1", lambda _: None
+            )
+
+    async def test_rejects_blank_address_and_invalid_page_limit(self):
+        source = FakePagedSource([])
+        with self.assertRaises(ValueError):
+            await ingest_full_catalog(source, " ", lambda _: None)
+        with self.assertRaises(ValueError):
+            await ingest_full_catalog(
+                source, "Москва", lambda _: None, max_pages=0
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
