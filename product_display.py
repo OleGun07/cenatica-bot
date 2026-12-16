@@ -53,14 +53,28 @@ def format_offer(
         price_line += f" · старая цена {money(product.old_price, product.currency)}"
     lines.append(price_line)
 
-    if show_discount and product.discount_kind == DiscountKind.SALE:
+    if product.discount_eligibility:
+        lines.append(f"Условие предложения: {product.discount_eligibility}")
+
+    if show_discount:
         saved = savings_amount(product)
-        if saved is not None:
+        if saved is not None and product.discount_kind == DiscountKind.SALE:
             percent = product.discount_percent
             percent_text = f" ({percent}%)" if percent is not None else ""
             lines.append(
                 f"Публичная скидка{percent_text}: экономия "
                 f"{money(saved, product.currency)}"
+            )
+        elif (
+            saved is not None
+            and product.discount_kind == DiscountKind.MULTIBUY
+            and product.discount_eligibility
+        ):
+            percent = product.discount_percent
+            percent_text = f" ({percent}%)" if percent is not None else ""
+            lines.append(
+                f"Многотоварная скидка{percent_text}: экономия "
+                f"{money(saved, product.currency)} за единицу"
             )
 
     unit_line = unit_price_text(product)
