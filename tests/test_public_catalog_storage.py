@@ -51,6 +51,35 @@ class PublicCatalogStorageTests(unittest.TestCase):
         rows = self.database.search_public_catalog()
         self.assertEqual(rows[0]["price"], Decimal("59.99"))
 
+    def test_lists_only_latest_public_discount_observations(self):
+        self.database.save_public_catalog_products([self.product()])
+        later = datetime(2026, 12, 17, 10, tzinfo=timezone.utc)
+        self.database.save_public_catalog_products([
+            self.product(price="89.99", observed_at=later)
+        ])
+        rows = self.database.list_public_discounts(provider="perekrestok")
+        self.assertEqual(rows, [])
+
+    def test_public_discounts_rank_by_absolute_savings(self):
+        first = self.product()
+        second = PublicIndexProduct(
+            provider="perekrestok",
+            external_id="sku-2",
+            name="Сыр 200 г",
+            price=Decimal("100"),
+            old_price=Decimal("180"),
+            quantity="200 г",
+            availability="В наличии",
+            discount_text="-44%",
+            source_url="https://www.perekrestok.ru/promotions",
+            observed_at=datetime(2026, 12, 16, 11, tzinfo=timezone.utc),
+        )
+        self.database.save_public_catalog_products([first, second])
+        rows = self.database.list_public_discounts(provider="perekrestok")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["external_id"], "sku-2")
+        self.assertEqual(rows[0]["old_price"] - rows[0]["price"], Decimal("80"))
+
     def test_rejects_address_scoped_records(self):
         with self.assertRaises(ValueError):
             self.database.save_public_catalog_products([self.product(address_scoped=True)])
