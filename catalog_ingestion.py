@@ -119,3 +119,56 @@ async def ingest_full_catalog(
         started_at=started_at,
         finished_at=datetime.now(timezone.utc),
     )
+
+async def sync_full_catalog(
+    source: CatalogPageSource,
+    database,
+    provider: str,
+    address: str,
+    *,
+    max_pages: int = 1000,
+) -> CatalogIngestionResult:
+    """Run a catalog import and persist its completion status."""
+    provider = provider.strip()
+    address = address.strip()
+    if not provider or not address:
+        raise ValueError("provider and address are required")
+
+    run_id = database.start_catalog_sync(
+        provider, address, datetime.now(timezone.utc).isoformat()
+    )
+
+    def save_provider_product(product: Product) -> None:
+        if product.provider != provider:
+            raise ValueError(
+                f"expected provider {provider}, received {product.provider}"
+            )
+        database.save_catalog_offer(product)
+
+    try:
+        result = await ingest_full_catalog(
+            source, address, save_provider_product, max_pages=max_pages
+        )
+    except Exception:
+        database.finish_catalog_sync(
+            run_id,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            pages_read=0,
+            products_seen=0,
+            unique_products=0,
+            complete=False,
+            stopped_reason="error",
+        )
+        raise
+
+    database.finish_catalog_sync(
+        run_id,
+        finished_at=result.finished_at.isoformat(),
+        pages_read=result.pages_read,
+        products_seen=result.products_seen,
+        unique_products=result.unique_products,
+        complete=result.complete,
+        stopped_reason=result.stopped_reason,
+    )
+    return result
+
