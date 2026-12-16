@@ -207,22 +207,24 @@ async def select_delivery_address(page: Page, report: dict[str, Any]) -> bool:
 
 async def count_visible_product_tiles(page: Page) -> int:
     """Count visible tile containers without reading or retaining product content."""
-    selectors = [
-        "article",
-        '[data-testid*="product" i]',
-        '[class*="ProductCard"]',
-        '[class*="product-card"]',
-        '[class*="productCard"]',
-    ]
-    seen = set()
-    for selector in selectors:
-        try:
-            for tile in await page.locator(selector).all():
-                if await tile.is_visible():
-                    seen.add(await tile.evaluate("(el) => el"))
-        except Exception:
-            continue
-    return len(seen)
+    return await page.evaluate(
+        """() => {
+          const selectors = [
+            'article',
+            '[data-testid*="product" i]',
+            '[class*="ProductCard"]',
+            '[class*="product-card"]',
+            '[class*="productCard"]'
+          ];
+          const seen = new Set();
+          for (const selector of selectors) {
+            for (const el of document.querySelectorAll(selector)) {
+              if (el.getClientRects().length) seen.add(el);
+            }
+          }
+          return seen.size;
+        }"""
+    )
 
 
 async def run_probe(output_dir: Path, *, headed: bool = False) -> dict[str, Any]:
