@@ -344,5 +344,49 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.database.get_basket(123), [])
 
 
+    def test_address_offer_search_filters_by_category(self):
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        from providers.base import Availability, Product
+        common = dict(
+            provider="perekrestok", price=Decimal("100"),
+            availability=Availability.IN_STOCK,
+            address="Москва, Строгинский бульвар, 1",
+            observed_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+        self.database.save_catalog_offer(Product(
+            external_id="milk-1", name="Молоко", category_id="dairy",
+            category_name="Молочные продукты", **common
+        ))
+        self.database.save_catalog_offer(Product(
+            external_id="bread-1", name="Хлеб", category_id="bakery",
+            category_name="Хлеб и выпечка", **common
+        ))
+        rows = self.database.search_address_offers(
+            "Москва, Строгинский бульвар, 1", category_id="dairy"
+        )
+        self.assertEqual([row["external_id"] for row in rows], ["milk-1"])
+
+    def test_address_categories_list_only_categories_with_address_offers(self):
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        from providers.base import Availability, Product
+        self.database.save_catalog_offer(Product(
+            provider="perekrestok", external_id="milk-1", name="Молоко",
+            price=Decimal("100"), availability=Availability.IN_STOCK,
+            address="Москва, Строгинский бульвар, 1",
+            observed_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+            category_id="dairy", category_name="Молочные продукты",
+        ))
+        categories = self.database.list_address_categories(
+            "Москва, Строгинский бульвар, 1"
+        )
+        self.assertEqual(len(categories), 1)
+        self.assertEqual(categories[0]["category_id"], "dairy")
+        self.assertEqual(categories[0]["product_count"], 1)
+        self.assertEqual(
+            self.database.list_address_categories("Москва, Тверская, 1"), []
+        )
+
 if __name__ == "__main__":
     unittest.main()
