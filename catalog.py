@@ -97,7 +97,10 @@ class Catalog:
     ) -> list[Product]:
         results: list[Product] = []
         for provider in self.providers:
-            results.extend(await provider.search(query, address, category_id))
+            if category_id is None:
+                results.extend(await provider.search(query, address))
+            else:
+                results.extend(await provider.search(query, address, category_id))
         return results
 
     def categories(self, address: str) -> list[dict]:
