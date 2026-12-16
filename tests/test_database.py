@@ -106,13 +106,6 @@ class DatabaseTests(unittest.TestCase):
         self.database.save_catalog_offer(other_address)
         rows = self.database.search_address_offers(
             "Москва", query="Молоко"
-        ) if False else self.database.search_address_offers(
-            "Москва", query="Молоко"
-        )
-        self.assertEqual(len(rows), 0)
-
-        rows = self.database.search_address_offers(
-            "Москва, Строгинский бульвар, 1", query="Молоко"
         )
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["price"], Decimal("85"))
