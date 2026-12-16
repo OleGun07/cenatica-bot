@@ -26,6 +26,9 @@ class PublicIndexProduct:
     quantity: str | None
     availability: str | None
     discount_text: str | None
+    brand: str | None
+    category_id: str | None
+    category_name: str | None
     source_url: str
     observed_at: datetime
     address_scoped: bool = False
@@ -92,6 +95,9 @@ def parse_public_index_snapshot(
             quantity=str(item["quantity"]).strip() if item.get("quantity") else None,
             availability=str(item["availability"]).strip() if item.get("availability") else None,
             discount_text=str(item["discount_text"]).strip() if item.get("discount_text") else None,
+            brand=str(item["brand"]).strip() if item.get("brand") else None,
+            category_id=str(item["category_id"]).strip() if item.get("category_id") else None,
+            category_name=str(item["category_name"]).strip() if item.get("category_name") else None,
             source_url=source_url,
             observed_at=observed_at,
         ))
