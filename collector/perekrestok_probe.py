@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from collector.address_matching import matches_strogino_7k1
 from playwright.async_api import (
     Browser,
     Locator,
