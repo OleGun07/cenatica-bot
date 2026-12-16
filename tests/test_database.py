@@ -118,6 +118,41 @@ class DatabaseTests(unittest.TestCase):
         )
         self.assertEqual(rows, [])
 
+    def test_existing_catalog_table_is_migrated_with_brand_and_category(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy_catalog.db"
+        legacy = Database(str(legacy_path))
+        with legacy.connect() as connection:
+            connection.execute("""
+                CREATE TABLE catalog_products (
+                    provider TEXT NOT NULL,
+                    external_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    quantity TEXT,
+                    product_url TEXT,
+                    currency TEXT NOT NULL DEFAULT 'RUB',
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    PRIMARY KEY(provider, external_id)
+                )
+            """)
+            connection.execute("""
+                INSERT INTO catalog_products
+                (provider, external_id, name, first_seen_at, last_seen_at)
+                VALUES ('perekrestok', 'old-1', 'Молоко', '2026-12-15', '2026-12-15')
+            """)
+        legacy.initialize()
+        columns = {
+            row["name"]
+            for row in legacy.connect().execute("PRAGMA table_info(catalog_products)")
+        }
+        self.assertTrue({"brand", "category_id", "category_name"}.issubset(columns))
+        legacy.upsert_catalog_product(
+            "perekrestok", "new-1", "Хлеб", brand="Бренд", category_id="bread"
+        )
+        self.assertEqual(
+            legacy.search_catalog_products(query="Хлеб")[0]["brand"], "Бренд"
+        )
+
     def test_catalog_product_can_be_inserted_and_searched(self):
         self.database.upsert_catalog_product(
             "perekrestok", "sku-1", "Молоко 3,2% 1 л",
