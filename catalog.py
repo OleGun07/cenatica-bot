@@ -17,7 +17,7 @@ RESTRICTED_DISCOUNTS = {
 
 def savings_amount(product: Product) -> Decimal | None:
     """Return savings only for an explicitly classified public sale."""
-    if product.discount_kind != DiscountKind.SALE:
+    if product.discount_kind not in {DiscountKind.SALE, DiscountKind.MULTIBUY}:
         return None
     if product.old_price is None or product.old_price <= product.price:
         return None
@@ -72,7 +72,11 @@ def best_discounts(products: list[Product], address: str) -> list[Product]:
     """Rank explicitly classified public sales by absolute savings, then percentage."""
     eligible = [
         p for p in products
-        if p.discount_kind == DiscountKind.SALE
+        if p.discount_kind in {DiscountKind.SALE, DiscountKind.MULTIBUY}
+        and (
+            p.discount_kind != DiscountKind.MULTIBUY
+            or bool(p.discount_eligibility and p.discount_eligibility.strip())
+        )
         and is_comparable(p, address)
         and savings_amount(p) is not None
     ]
