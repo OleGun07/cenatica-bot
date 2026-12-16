@@ -145,7 +145,10 @@ def import_catalog_file(
     )
     started_at = datetime.now(timezone.utc)
     run_id = database.start_catalog_sync(
-        PROVIDER, expected_address.strip(), started_at.isoformat()
+        PROVIDER,
+        expected_address.strip(),
+        started_at.isoformat(),
+        source_name=source_name,
     )
     saved = 0
     try:
