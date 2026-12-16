@@ -91,6 +91,40 @@ class DatabaseTests(unittest.TestCase):
             self.database.search_catalog_products(provider="perekrestok"), []
         )
 
+    def test_address_offer_search_uses_latest_price_for_exact_address(self):
+        first = self.make_product(price="100", observed_at=datetime(
+            2026, 12, 15, 10, 0, tzinfo=timezone.utc
+        ))
+        latest = self.make_product(price="85", observed_at=datetime(
+            2026, 12, 16, 10, 0, tzinfo=timezone.utc
+        ))
+        other_address = self.make_product(
+            price="70", address="Москва, Строгинский бульвар, 2"
+        )
+        self.database.save_catalog_offer(first)
+        self.database.save_catalog_offer(latest)
+        self.database.save_catalog_offer(other_address)
+        rows = self.database.search_address_offers(
+            "Москва", query="Молоко"
+        ) if False else self.database.search_address_offers(
+            "Москва", query="Молоко"
+        )
+        self.assertEqual(len(rows), 0)
+
+        rows = self.database.search_address_offers(
+            "Москва, Строгинский бульвар, 1", query="Молоко"
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price"], Decimal("85"))
+
+    def test_address_offer_search_filters_provider(self):
+        product = self.make_product()
+        self.database.save_catalog_offer(product)
+        rows = self.database.search_address_offers(
+            "Москва", provider="another-provider"
+        )
+        self.assertEqual(rows, [])
+
     def test_catalog_product_can_be_inserted_and_searched(self):
         self.database.upsert_catalog_product(
             "perekrestok", "sku-1", "Молоко 3,2% 1 л",
