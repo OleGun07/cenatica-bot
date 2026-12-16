@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
     ["Категории", "Найти товар"],
-    ["Публичный каталог"],
+    ["Публичный каталог", "Публичные скидки"],
     ["Статус каталога"],
     ["Корзина"],
     ["Добавить в корзину", "Изменить количество"],
@@ -400,6 +400,38 @@ def setup_handlers(
                     "Важно: эти сведения получены из публичного каталога и не подтверждают "
                     "цену или наличие для адреса доставки 7к1."
                 )
+                return
+
+            if text == "Публичные скидки":
+                rows = database.list_public_discounts(provider="perekrestok", limit=10)
+                if not rows:
+                    await message.reply_text(
+                        "В загруженных публичных снимках пока нет подтверждённых пар "
+                        "текущей и прежней цены. Автоматическое обновление каталога ещё не подключено.",
+                        reply_markup=keyboard(),
+                    )
+                    return
+                lines = [
+                    "Скидки в публичном каталоге «Перекрёстка»:",
+                    "Цены и наличие не подтверждены для адреса доставки 7к1."
+                ]
+                for index, item in enumerate(rows, start=1):
+                    saving = item["old_price"] - item["price"]
+                    percent = (saving / item["old_price"] * 100).quantize(Decimal("0.1"))
+                    line = f"{index}. {item['name']}"
+                    if item.get("quantity"):
+                        line += f" — {item['quantity']}"
+                    line += (
+                        f"\\n{item['price']:.2f} ₽ вместо {item['old_price']:.2f} ₽"
+                        f" (экономия {saving:.2f} ₽, −{percent}%)"
+                    )
+                    if item.get("discount_text"):
+                        line += f"\\nУсловие: {item['discount_text']}"
+                    line += f"\\nСнимок: {item['observed_at']}"
+                    if item.get("source_url"):
+                        line += f"\\nИсточник: {item['source_url']}"
+                    lines.append(line)
+                await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
                 return
 
             if text == "Категории":
