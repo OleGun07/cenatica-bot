@@ -1,9 +1,8 @@
 """Anonymous, low-rate diagnostic probe for the public Perekrestok website.
 
-The probe uses a clean Chromium context and ordinary visible UI controls.\nA commit message containing [probe] enables its one-time GitHub Actions run. It does
-not sign in, solve CAPTCHAs, reuse cookies, call private APIs, or circumvent
-anti-bot/access controls. Product extraction is performed only after the
-requested delivery address is visibly confirmed.
+The probe uses a clean Chromium context and ordinary visible UI controls.
+It does not sign in, solve CAPTCHAs, reuse cookies, call private APIs, or circumvent
+anti-bot/access controls. It records only technical status and does not save product content.
 """
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ from playwright.async_api import (
 
 START_URL = "https://www.perekrestok.ru/"
 DELIVERY_ADDRESS = "Москва, Строгинский бульвар, 1"
-PRICE_RE = re.compile(r"(?<!\d)(\d[\d\s\u00a0]*(?:[,.]\d{1,2})?)\s*₽")
 BLOCK_RE = re.compile(
     r"captcha|капч|проверка браузера|доступ ограничен|unusual traffic|access denied|проблемы со связью|проверьте настройки интернета|service_connect@x5",
     re.IGNORECASE,
