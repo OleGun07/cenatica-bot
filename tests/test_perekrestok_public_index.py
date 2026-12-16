@@ -21,6 +21,9 @@ class PerekrestokPublicIndexTests(unittest.TestCase):
                     "quantity": "180 г",
                     "availability": "В наличии много",
                     "discount_text": "-14%",
+                    "brand": "Молочный знак",
+                    "category_id": "dairy",
+                    "category_name": "Молочные продукты",
                 },
                 {
                     "id": "sku-1",
@@ -37,6 +40,9 @@ class PerekrestokPublicIndexTests(unittest.TestCase):
         self.assertEqual(products[0].old_price, Decimal("81.99"))
         self.assertFalse(products[0].address_scoped)
         self.assertEqual(products[0].quantity, "180 г")
+        self.assertEqual(products[0].brand, "Молочный знак")
+        self.assertEqual(products[0].category_id, "dairy")
+        self.assertEqual(products[0].category_name, "Молочные продукты")
 
     def test_rejects_non_official_source(self):
         payload = dict(self.payload, source_url="https://example.com/products")
