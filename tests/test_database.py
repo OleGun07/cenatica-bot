@@ -433,5 +433,13 @@ class DatabaseTests(unittest.TestCase):
             self.database.list_address_categories("Москва, Тверская, 1"), []
         )
 
+    def test_public_snapshot_freshness_is_classified(self):
+        from database import _public_freshness
+        now = datetime.now(timezone.utc)
+        self.assertEqual(_public_freshness(now.isoformat()), "fresh")
+        self.assertEqual(_public_freshness((now - timedelta(days=3)).isoformat()), "outdated")
+        self.assertEqual(_public_freshness((now - timedelta(days=10)).isoformat()), "archive")
+        self.assertEqual(_public_freshness("not-a-date"), "unknown")
+
 if __name__ == "__main__":
     unittest.main()
