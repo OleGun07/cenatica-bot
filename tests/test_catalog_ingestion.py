@@ -77,6 +77,36 @@ class CatalogIngestionTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(wrong_address, [])
 
+    async def test_catalog_category_search_returns_only_selected_category(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Database(str(Path(temp_dir) / "cenatica.db"))
+            database.initialize()
+            milk = self.make_product("milk-1")
+            bread = Product(
+                provider="perekrestok", external_id="bread-1", name="Хлеб",
+                price=Decimal("100"), availability=Availability.IN_STOCK,
+                address="Москва, Строгинский бульвар, 1",
+                observed_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+                category_id="bakery", category_name="Хлеб и выпечка",
+            )
+            milk = Product(
+                provider=milk.provider, external_id=milk.external_id, name=milk.name,
+                price=milk.price, availability=milk.availability, address=milk.address,
+                observed_at=milk.observed_at, category_id="dairy",
+                category_name="Молочные продукты",
+            )
+            database.save_catalog_offer(milk)
+            database.save_catalog_offer(bread)
+            catalog = Catalog([SQLiteCatalogProvider(database, provider="perekrestok")])
+            results = await catalog.search_category(
+                "dairy", "Москва, Строгинский бульвар, 1"
+            )
+            self.assertEqual([product.external_id for product in results], ["milk-1"])
+            self.assertEqual(
+                catalog.categories("Москва, Строгинский бульвар, 1")[0]["product_count"],
+                1,
+            )
+
     async def test_reads_all_pages_until_explicit_end(self):
         source = FakePagedSource([
             CatalogPage([self.make_product("1")], "page-2"),
