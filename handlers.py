@@ -427,7 +427,15 @@ def setup_handlers(
                     )
                     if item.get("discount_text"):
                         line += f"\\nУсловие: {item['discount_text']}"
-                    line += f"\\nСнимок: {item['observed_at']}"
+                    freshness_labels = {
+                        "fresh": "свежий снимок (до 24 часов)",
+                        "outdated": "устаревший снимок (от 1 до 7 дней)",
+                        "archive": "архивный снимок (старше 7 дней)",
+                        "future": "ошибка времени источника",
+                        "unknown": "время не подтверждено",
+                    }
+                    freshness = freshness_labels.get(item.get("freshness"), "время не подтверждено")
+                    line += f"\\nСнимок: {item['observed_at']} — {freshness}"
                     if item.get("source_url"):
                         line += f"\\nИсточник: {item['source_url']}"
                     lines.append(line)
