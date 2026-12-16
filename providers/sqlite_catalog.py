@@ -20,11 +20,6 @@ class SQLiteCatalogProvider:
             address, query=query, provider=self.provider,
             category_id=category_id, limit=500
         )
-
-    def categories(self, address: str) -> list[dict]:
-        return self.database.list_address_categories(
-            address, provider=self.provider
-        )
         products = []
         for row in rows:
             try:
@@ -55,3 +50,8 @@ class SQLiteCatalogProvider:
                 # Ignore malformed legacy rows; never present them as verified offers.
                 continue
         return products
+
+    def categories(self, address: str) -> list[dict]:
+        return self.database.list_address_categories(
+            address, provider=self.provider
+        )
