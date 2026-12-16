@@ -41,6 +41,7 @@ class SQLiteCatalogProvider:
                         address=row["address"],
                         observed_at=observed_at,
                         discount_kind=DiscountKind(row["discount_kind"]),
+                        discount_eligibility=row["discount_eligibility"],
                         brand=row["brand"],
                         category_id=row["category_id"],
                         category_name=row["category_name"],
