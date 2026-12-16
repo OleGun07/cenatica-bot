@@ -113,6 +113,23 @@ class Database:
                     );
                     CREATE INDEX IF NOT EXISTS idx_catalog_products_name
                     ON catalog_products(name);
+                    CREATE TABLE IF NOT EXISTS public_catalog_observations (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        provider TEXT NOT NULL,
+                        external_id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        price TEXT NOT NULL,
+                        old_price TEXT,
+                        quantity TEXT,
+                        availability TEXT,
+                        discount_text TEXT,
+                        source_url TEXT NOT NULL,
+                        observed_at TEXT NOT NULL,
+                        address_scope TEXT NOT NULL DEFAULT 'unscoped',
+                        UNIQUE(provider, external_id, source_url, observed_at)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_public_catalog_name
+                    ON public_catalog_observations(name, observed_at);
                     CREATE TABLE IF NOT EXISTS catalog_sync_runs (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         provider TEXT NOT NULL,
@@ -718,6 +735,76 @@ class Database:
                      str(target_price) if target_price is not None else None),
                 )
                 return int(cursor.lastrowid)
+
+    def save_public_catalog_products(self, products: list) -> int:
+        """Store public-index snapshots separately from address-scoped offers."""
+        saved = 0
+        with closing(self.connect()) as connection:
+            with connection:
+                for product in products:
+                    if getattr(product, "address_scoped", True):
+                        raise ValueError("Public index products must remain unscoped")
+                    cursor = connection.execute(
+                        """
+                        INSERT OR IGNORE INTO public_catalog_observations
+                        (provider, external_id, name, price, old_price, quantity,
+                         availability, discount_text, source_url, observed_at, address_scope)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unscoped')
+                        """,
+                        (
+                            product.provider, product.external_id, product.name,
+                            str(product.price),
+                            str(product.old_price) if product.old_price is not None else None,
+                            product.quantity, product.availability, product.discount_text,
+                            product.source_url, product.observed_at.isoformat(),
+                        ),
+                    )
+                    saved += max(cursor.rowcount, 0)
+        return saved
+
+    def search_public_catalog(
+        self, query: str = "", *, provider: str | None = None, limit: int = 20
+    ) -> list[dict]:
+        """Search latest public observations; never mix them with delivery offers."""
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        clauses = ["p.address_scope = 'unscoped'"]
+        params: list = []
+        if query.strip():
+            clauses.append("LOWER(p.name) LIKE ?")
+            params.append(f"%{query.strip().casefold()}%")
+        if provider:
+            clauses.append("p.provider = ?")
+            params.append(provider.strip())
+        where = " AND ".join(clauses)
+        sql = f"""
+            SELECT p.provider, p.external_id, p.name, p.price, p.old_price,
+                   p.quantity, p.availability, p.discount_text, p.source_url,
+                   p.observed_at, p.address_scope
+            FROM public_catalog_observations AS p
+            JOIN (
+                SELECT provider, external_id, MAX(observed_at) AS latest_at
+                FROM public_catalog_observations
+                GROUP BY provider, external_id
+            ) AS latest
+              ON latest.provider = p.provider
+             AND latest.external_id = p.external_id
+             AND latest.latest_at = p.observed_at
+            WHERE {where}
+            ORDER BY p.name COLLATE NOCASE
+            LIMIT ?
+        """
+        params.append(limit)
+        with closing(self.connect()) as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [
+            {
+                **dict(row),
+                "price": Decimal(row["price"]),
+                "old_price": Decimal(row["old_price"]) if row["old_price"] else None,
+            }
+            for row in rows
+        ]
 
     def get_price_tracking(self, telegram_id: int, *, active_only: bool = True) -> list[dict]:
         """List a user's price rules, newest first."""
