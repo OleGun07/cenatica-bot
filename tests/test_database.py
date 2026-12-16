@@ -1,3 +1,4 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from providers.base import Availability, DiscountKind, Product
+from providers.sqlite_catalog import SQLiteCatalogProvider
 
 
 class DatabaseTests(unittest.TestCase):
@@ -61,6 +63,27 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["price"], Decimal("90"))
         self.assertTrue(rows[0]["observed_at"].endswith("+00:00"))
+
+    def test_multi_buy_condition_survives_catalog_round_trip(self):
+        address = "Москва, Строгинский бульвар, 1"
+        product = Product(
+            provider="perekrestok",
+            external_id="multi-buy-1",
+            name="Йогурт",
+            price=Decimal("80"),
+            old_price=Decimal("100"),
+            availability=Availability.IN_STOCK,
+            address=address,
+            observed_at=datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc),
+            discount_kind=DiscountKind.MULTIBUY,
+            discount_eligibility="от 2 штук",
+        )
+        self.database.save_catalog_offer(product)
+        provider = SQLiteCatalogProvider(self.database, provider="perekrestok")
+        loaded = asyncio.run(provider.search("", address))
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0].discount_kind, DiscountKind.MULTIBUY)
+        self.assertEqual(loaded[0].discount_eligibility, "от 2 штук")
 
     def test_price_history_is_isolated_by_exact_address(self):
         self.database.record_price_observation(self.make_product(address="Москва, дом 1"))
