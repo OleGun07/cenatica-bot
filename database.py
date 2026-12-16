@@ -1,11 +1,28 @@
 """SQLite storage. On Render Free the local filesystem is ephemeral."""
 import sqlite3
-from datetime import timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from providers.base import Product
 from contextlib import closing
 from pathlib import Path
+
+def _public_freshness(observed_at: str) -> str:
+    """Classify public observations without presenting old snapshots as live prices."""
+    try:
+        timestamp = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return "unknown"
+        age_seconds = (datetime.now(timezone.utc) - timestamp.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return "unknown"
+    if age_seconds < -300:
+        return "future"
+    if age_seconds <= 24 * 60 * 60:
+        return "fresh"
+    if age_seconds <= 7 * 24 * 60 * 60:
+        return "outdated"
+    return "archive"
 
 
 class Database:
@@ -800,6 +817,7 @@ class Database:
                 **dict(row),
                 "price": Decimal(row["price"]),
                 "old_price": Decimal(row["old_price"]) if row["old_price"] else None,
+                "freshness": _public_freshness(row["observed_at"]),
             })
             if len(results) >= limit:
                 break
@@ -843,6 +861,7 @@ class Database:
                 **dict(row),
                 "price": Decimal(row["price"]),
                 "old_price": Decimal(row["old_price"]),
+                "freshness": _public_freshness(row["observed_at"]),
             }
             for row in rows
         ]
