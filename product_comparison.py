@@ -1,6 +1,6 @@
 """Conservative quantity normalization for comparing package unit prices."""
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import re
 
 from providers.base import Product
@@ -42,7 +42,7 @@ def normalize_quantity(value: str | None) -> NormalizedQuantity | None:
         return None
     try:
         amount = Decimal(match.group(1).replace(",", "."))
-    except Exception:
+    except InvalidOperation:
         return None
     if not amount.is_finite() or amount <= 0:
         return None
@@ -55,7 +55,9 @@ def unit_price(product: Product) -> Decimal | None:
     quantity = normalize_quantity(product.quantity)
     if quantity is None:
         return None
-    return product.price / quantity.amount
+    if quantity.unit == "pcs":
+        return product.price / quantity.amount
+    return product.price * Decimal("1000") / quantity.amount
 
 
 def compare_unit_prices(products: list[Product]) -> list[Product]:
