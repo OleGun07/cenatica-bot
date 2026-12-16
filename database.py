@@ -189,6 +189,45 @@ class Database:
                      timestamp, timestamp),
                 )
 
+    def save_catalog_offer(self, product: Product) -> bool:
+        """Atomically save a catalog card and its address-scoped price snapshot."""
+        if not product.address or not product.address.strip():
+            raise ValueError("address is required for a catalog offer")
+        timestamp = product.observed_at.isoformat()
+        with closing(self.connect()) as connection:
+            with connection:
+                connection.execute(
+                    """
+                    INSERT INTO catalog_products
+                    (provider, external_id, name, quantity, product_url, currency,
+                     first_seen_at, last_seen_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(provider, external_id) DO UPDATE SET
+                        name=excluded.name, quantity=excluded.quantity,
+                        product_url=excluded.product_url, currency=excluded.currency,
+                        last_seen_at=excluded.last_seen_at
+                    """,
+                    (product.provider, product.external_id, product.name,
+                     product.quantity, product.product_url, product.currency,
+                     timestamp, timestamp),
+                )
+                cursor = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO price_observations
+                    (provider, external_id, address, price, old_price, currency,
+                     availability, discount_kind, observed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        product.provider, product.external_id, product.address.strip(),
+                        str(product.price),
+                        str(product.old_price) if product.old_price is not None else None,
+                        product.currency, product.availability.value,
+                        product.discount_kind.value, timestamp,
+                    ),
+                )
+        return cursor.rowcount > 0
+
     def search_catalog_products(
         self, query: str = "", *, provider: str | None = None,
         category_id: str | None = None, limit: int = 100, offset: int = 0,
