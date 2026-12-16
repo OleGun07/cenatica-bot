@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 MENU = [
     ["Лучшие скидки", "Лучшие цены"],
     ["Категории", "Найти товар"],
+    ["Статус каталога"],
     ["Корзина"],
     ["Добавить в корзину", "Изменить количество"],
     ["Удалить из корзины", "Очистить корзину"],
@@ -84,6 +85,40 @@ def setup_handlers(
     base_url: str = "https://cenatica-bot.onrender.com",
     catalog_import_admin_ids: frozenset[int] = frozenset(),
 ) -> None:
+    def catalog_status_text(address: str) -> str:
+        latest = database.get_latest_catalog_sync("perekrestok", address)
+        if not latest:
+            return (
+                "История импорта по этому адресу отсутствует. "
+                "Реальные предложения ещё не загружены."
+            )
+        if latest.get("finished_at") is None:
+            state = "импорт не завершён"
+        elif bool(latest.get("complete")):
+            state = "полная выгрузка по данным источника"
+        else:
+            state = "частичная выгрузка; полный ассортимент не подтверждён"
+        lines = [
+            f"Статус каталога «Перекрёстка»: {state}.",
+            f"Адрес: {address}",
+            f"Источник: {latest.get('source_name') or 'не указан'}",
+            f"Товарных записей: {latest.get('products_seen', 0)}",
+            f"Страниц/пакетов: {latest.get('pages_read', 0)}",
+            f"Время завершения: {latest.get('finished_at') or 'нет'}",
+        ]
+        if latest.get("stopped_reason"):
+            lines.append(f"Результат: {latest['stopped_reason']}")
+        return "\\n".join(lines)
+
+    def catalog_completeness_notice(address: str) -> str:
+        latest = database.get_latest_catalog_sync("perekrestok", address)
+        if not latest or not bool(latest.get("complete")):
+            return (
+                "Внимание: это частичные данные. Полнота ассортимента "
+                "для адреса пока не подтверждена.\\n\\n"
+            )
+        return ""
+
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         clear_pending(context)
         user_id = update.effective_user.id
@@ -184,6 +219,17 @@ def setup_handlers(
             f"Товарных записей: {result.products_seen}\n"
             f"Время данных: {result.observed_at.isoformat()}\n\n"
             "В выдачу попадут только свежие товары с подтверждённым наличием."
+        )
+
+    async def catalog_status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        user_id = update.effective_user.id
+        address = database.get_address(user_id) or ""
+        if not address:
+            await update.effective_message.reply_text("Сначала сохраните адрес доставки.")
+            return
+        await update.effective_message.reply_text(
+            catalog_status_text(address),
+            reply_markup=keyboard(),
         )
 
     async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -337,6 +383,13 @@ def setup_handlers(
                     reply_markup=address_picker_keyboard(base_url),
                 )
                 return
+            if text == "Статус каталога":
+                await message.reply_text(
+                    catalog_status_text(address),
+                    reply_markup=keyboard(),
+                )
+                return
+
             if text == "Категории":
                 categories = catalog.categories(address)
                 if not categories:
@@ -347,7 +400,11 @@ def setup_handlers(
                     return
                 context.user_data["catalog_categories"] = categories
                 context.user_data["awaiting_category_selection"] = True
-                lines = ["Категории товаров:"]
+                lines = [
+                    catalog_completeness_notice(address).strip(),
+                    "Категории товаров:",
+                ]
+                lines = [line for line in lines if line]
                 for index, category in enumerate(categories, start=1):
                     lines.append(
                         f"{index}. {category['category_name']} "
@@ -366,9 +423,11 @@ def setup_handlers(
                     )
                     return
                 lines = [
+                    catalog_completeness_notice(address).strip(),
                     "Лучшие публичные скидки по вашему адресу:",
-                    "Показываю предложения с подтверждённой старой и текущей ценой."
+                    "Показываю предложения с подтверждённой старой и текущей ценой.",
                 ]
+                lines = [line for line in lines if line]
                 lines.extend(
                     format_offer(product, index, show_discount=True)
                     for index, product in enumerate(products[:10], start=1)
@@ -385,10 +444,12 @@ def setup_handlers(
                     )
                     return
                 lines = [
+                    catalog_completeness_notice(address).strip(),
                     "Самые низкие цены в каталоге по вашему адресу:",
                     "Список отсортирован по цене товара. Сравнение одинаковых "
-                    "товаров между магазинами выполняется отдельно."
+                    "товаров между магазинами выполняется отдельно.",
                 ]
+                lines = [line for line in lines if line]
                 lines.extend(
                     format_offer(product, index)
                     for index, product in enumerate(products[:10], start=1)
@@ -528,7 +589,11 @@ def setup_handlers(
                 return
             products = products[:10]
             context.user_data["search_results"] = products
-            lines = ["Найдены товары. Чтобы добавить товар в корзину, отправьте его номер:"]
+            lines = [
+                catalog_completeness_notice(address).strip(),
+                "Найдены товары. Чтобы добавить товар в корзину, отправьте его номер:",
+            ]
+            lines = [line for line in lines if line]
             lines.extend(
                 format_offer(product, index)
                 for index, product in enumerate(products, start=1)
@@ -633,6 +698,7 @@ def setup_handlers(
         )
 
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("catalog_status", catalog_status_command))
     application.add_handler(CommandHandler("myid", my_id_command))
     application.add_handler(CommandHandler("import_catalog", import_catalog_command))
     application.add_handler(
