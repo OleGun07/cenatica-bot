@@ -1,0 +1,2 @@
+# Browser automation dependencies are isolated from the Telegram bot runtime.
+playwright>=1.50,<2.0
