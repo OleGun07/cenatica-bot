@@ -61,8 +61,8 @@ def basket_text(items: list[dict]) -> str:
     for index, item in enumerate(items, start=1):
         lines.append(f"{index}. {item['product_key']} — {item['quantity']}")
     lines.append(
-        "\nТовары добавлены вручную. Для сравнения между магазинами "
-        "потребуется сопоставление одинаковых товаров по бренду и объёму."
+        "\nПозиции из публичных акций пока не подтверждают наличие и цену для адреса доставки. "
+        "Сравнение итоговой стоимости заказа станет доступно после подключения адресных цен."
     )
     return "\n".join(lines)
 
@@ -615,7 +615,7 @@ def setup_handlers(
                 context.user_data["awaiting_public_product_quantity"] = True
                 await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
                 return
-            product_key = f"perekrestok-public:{selected['external_id']}"
+            product_key = f"Перекрёсток — {selected['name']}"
             database.add_basket_item(user_id, product_key, str(quantity))
             context.user_data.pop("selected_public_product", None)
             context.user_data.pop("public_search_results", None)
