@@ -12,6 +12,7 @@ from telegram.ext import Application
 from catalog import Catalog
 from config import Settings
 from database import Database
+from providers.sqlite_catalog import SQLiteCatalogProvider
 from handlers import keyboard, setup_handlers
 from price_alerts import deliver_pending_price_alerts
 from webapp_security import validate_telegram_init_data
@@ -29,7 +30,7 @@ async def run() -> None:
     settings = Settings.from_env()
     database = Database(settings.database_path)
     database.initialize()
-    catalog = Catalog()
+    catalog = Catalog([SQLiteCatalogProvider(database)])
 
     telegram_app = Application.builder().token(settings.bot_token).build()
     setup_handlers(telegram_app, database, catalog, settings.base_url)
