@@ -381,8 +381,8 @@ class Database:
                     """
                     INSERT OR IGNORE INTO price_observations
                     (provider, external_id, address, price, old_price, currency,
-                     availability, discount_kind, observed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     availability, discount_kind, discount_eligibility, observed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         product.provider, product.external_id, product.address.strip(),
