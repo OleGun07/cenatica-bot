@@ -28,7 +28,7 @@ DELIVERY_ADDRESS = "Москва, Строгинский бульвар, 1"
 ADDRESS_PARTS = ("строгинский", "1")
 PRICE_RE = re.compile(r"(?<!\d)(\d[\d\s\u00a0]*(?:[,.]\d{1,2})?)\s*₽")
 BLOCK_RE = re.compile(
-    r"captcha|капч|проверка браузера|доступ ограничен|unusual traffic|access denied",
+    r"captcha|капч|проверка браузера|доступ ограничен|unusual traffic|access denied|проблемы со связью|проверьте настройки интернета|service_connect@x5",
     re.IGNORECASE,
 )
 
@@ -58,7 +58,7 @@ async def inspect_controls(page: Page) -> dict[str, list[dict[str, str]]]:
             continue
 
     buttons: list[dict[str, str]] = []
-    for button in await page.locator("button:visible, [role=button]:visible, a:visible").all()[:80]:
+    for button in (await page.locator("button:visible, [role=button]:visible, a:visible").all())[:80]:
         try:
             text = (await button.inner_text(timeout=700)).strip()
             if text:
@@ -295,14 +295,14 @@ async def run_probe(output_dir: Path) -> dict[str, Any]:
             report["page_title"] = await page.title()
             initial_text = (await page.locator("body").inner_text(timeout=8000))[:7000]
             report["initial_page_text"] = initial_text
-            report["controls_on_landing"] = await inspect_controls(page)
-
             if BLOCK_RE.search(initial_text):
                 report["status"] = "access_challenge_or_block_detected"
                 report["details"] = "The site displayed an access challenge; the probe stopped without attempting to bypass it."
             elif response and response.status >= 400:
-                report["status"] = "http_error"
+                report["status"] = "retailer_access_denied_403" if response.status == 403 else "http_error"
+                report["details"] = "The retailer returned an HTTP error before the address selector could be used."
             else:
+                report["controls_on_landing"] = await inspect_controls(page)
                 selected = await select_delivery_address(page, report)
                 report["final_url_after_address"] = page.url
                 report["controls_after_address"] = await inspect_controls(page)
