@@ -108,14 +108,14 @@ def setup_handlers(
         ]
         if latest.get("stopped_reason"):
             lines.append(f"Результат: {latest['stopped_reason']}")
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
     def catalog_completeness_notice(address: str) -> str:
         latest = database.get_latest_catalog_sync("perekrestok", address)
         if not latest or not bool(latest.get("complete")):
             return (
                 "Внимание: это частичные данные. Полнота ассортимента "
-                "для адреса пока не подтверждена.\\n\\n"
+                "для адреса пока не подтверждена.\n\n"
             )
         return ""
 
