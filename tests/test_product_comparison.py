@@ -32,7 +32,7 @@ class ProductComparisonTests(unittest.TestCase):
 
     def test_unit_price_uses_normalized_quantity(self):
         product = self.make_product("milk", "90", "900 г")
-        self.assertEqual(unit_price(product), Decimal("0.1"))
+        self.assertEqual(unit_price(product), Decimal("100"))
 
     def test_sorts_products_by_unit_price_with_unknown_last(self):
         expensive = self.make_product("A", "120", "1 кг")
