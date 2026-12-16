@@ -86,6 +86,7 @@ class CatalogFileImportTests(unittest.TestCase):
         latest = self.database.get_latest_catalog_sync("perekrestok", self.address)
         self.assertFalse(bool(latest["complete"]))
         self.assertEqual(latest["stopped_reason"], "partial_snapshot")
+        self.assertEqual(latest["source_name"], "Разрешённая выгрузка X5")
 
     def test_wrong_address_is_rejected(self):
         with self.assertRaises(CatalogFileImportError):
