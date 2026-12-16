@@ -20,6 +20,7 @@ class FakeProvider:
 
 class CatalogTests(unittest.IsolatedAsyncioTestCase):
     def make_product(self, name="Milk", price="100", **kwargs):
+        kwargs.setdefault("address", "Moscow")
         return Product(
             provider=kwargs.pop("provider", "Shop"),
             external_id=kwargs.pop("external_id", name),
@@ -30,7 +31,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_search_passes_query_and_address_to_each_provider(self):
-        provider = FakeProvider([self.make_product()])
+        provider = FakeProvider([self.make_product(address="Moscow, Tverskaya 10")])
         catalog = Catalog([provider])
 
         result = await catalog.search("milk", "Moscow, Tverskaya 10")
@@ -40,8 +41,8 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_search_excludes_unknown_stock_and_other_address(self):
         provider = FakeProvider([
-            self.make_product("Available"),
-            self.make_product("Unknown", availability=Availability.UNKNOWN),
+            self.make_product("Available", address="Main street"),
+            self.make_product("Unknown", availability=Availability.UNKNOWN, address="Main street"),
             self.make_product("Other address", address="Other street"),
         ])
         result = await Catalog([provider]).search("x", "Main street")
@@ -99,6 +100,10 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     def test_address_comparison_is_case_insensitive(self):
         product = self.make_product(address="Moscow, Tverskaya 10")
         self.assertTrue(is_comparable(product, "moscow, TVERSKAYA 10"))
+
+    def test_addressless_offer_is_not_comparable(self):
+        product = self.make_product(address=None)
+        self.assertFalse(is_comparable(product, "Moscow"))
 
     def test_restricted_discounts_are_excluded_from_comparison(self):
         personal = self.make_product(
