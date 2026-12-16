@@ -70,6 +70,7 @@ class Database:
                         currency TEXT NOT NULL,
                         availability TEXT NOT NULL,
                         discount_kind TEXT NOT NULL,
+                        discount_eligibility TEXT,
                         observed_at TEXT NOT NULL,
                         UNIQUE(provider, external_id, address, observed_at)
                     );
@@ -128,6 +129,14 @@ class Database:
                     ON catalog_sync_runs(provider, address, started_at);
                     """
                 )
+                price_columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(price_observations)")
+                }
+                if "discount_eligibility" not in price_columns:
+                    connection.execute(
+                        "ALTER TABLE price_observations ADD COLUMN discount_eligibility TEXT"
+                    )
                 favorite_columns = {
                     row["name"]
                     for row in connection.execute("PRAGMA table_info(favorites)")
@@ -234,15 +243,15 @@ class Database:
                     """
                     INSERT OR IGNORE INTO price_observations
                     (provider, external_id, address, price, old_price, currency,
-                     availability, discount_kind, observed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     availability, discount_kind, discount_eligibility, observed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         product.provider, product.external_id, product.address.strip(),
                         str(product.price),
                         str(product.old_price) if product.old_price is not None else None,
                         product.currency, product.availability.value,
-                        product.discount_kind.value, timestamp,
+                        product.discount_kind.value, product.discount_eligibility, timestamp,
                     ),
                 )
         return cursor.rowcount > 0
@@ -380,7 +389,7 @@ class Database:
                         str(product.price),
                         str(product.old_price) if product.old_price is not None else None,
                         product.currency, product.availability.value,
-                        product.discount_kind.value,
+                        product.discount_kind.value, product.discount_eligibility,
                         product.observed_at.astimezone(timezone.utc).isoformat(),
                     ),
                 )
@@ -397,7 +406,7 @@ class Database:
                 """,
                 (
                     product.provider, product.external_id, product.address.strip(),
-                    product.observed_at.isoformat(),
+                    product.observed_at.astimezone(timezone.utc).isoformat(),
                 ),
             ).fetchone()
         return int(row["id"]) if row else None
@@ -428,7 +437,7 @@ class Database:
             SELECT p.provider, p.external_id, p.name, p.brand, p.quantity,
                    p.category_id, p.category_name, p.product_url,
                    p.currency, o.address, o.price, o.old_price, o.availability,
-                   o.discount_kind, o.observed_at
+                   o.discount_kind, o.discount_eligibility, o.observed_at
             FROM catalog_products AS p
             JOIN price_observations AS o
               ON o.provider = p.provider AND o.external_id = p.external_id
