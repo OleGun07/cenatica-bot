@@ -7,6 +7,7 @@ from providers.base import Availability, Product
 
 class BasketComparisonTests(unittest.TestCase):
     def offer(self, provider, external_id, price, **kwargs):
+        kwargs.setdefault("address", "Moscow")
         return Product(
             provider=provider,
             external_id=external_id,
