@@ -1,5 +1,6 @@
 """SQLite storage. On Render Free the local filesystem is ephemeral."""
 import sqlite3
+from datetime import timezone
 from decimal import Decimal
 
 from providers.base import Product
@@ -208,7 +209,7 @@ class Database:
         """Atomically save a catalog card and its address-scoped price snapshot."""
         if not product.address or not product.address.strip():
             raise ValueError("address is required for a catalog offer")
-        timestamp = product.observed_at.isoformat()
+        timestamp = product.observed_at.astimezone(timezone.utc).isoformat()
         with closing(self.connect()) as connection:
             with connection:
                 connection.execute(
@@ -379,7 +380,8 @@ class Database:
                         str(product.price),
                         str(product.old_price) if product.old_price is not None else None,
                         product.currency, product.availability.value,
-                        product.discount_kind.value, product.observed_at.isoformat(),
+                        product.discount_kind.value,
+                        product.observed_at.astimezone(timezone.utc).isoformat(),
                     ),
                 )
         return cursor.rowcount > 0
