@@ -465,7 +465,14 @@ class Database:
         address = address.strip()
         if not address:
             raise ValueError("address is required")
-        clauses = ["o.address = ?", "p.category_id IS NOT NULL", "p.category_name IS NOT NULL"]
+        clauses = [
+            "o.address = ?",
+            "o.availability = 'in_stock'",
+            "datetime(o.observed_at) >= datetime('now', '-24 hours')",
+            "datetime(o.observed_at) <= datetime('now')",
+            "p.category_id IS NOT NULL",
+            "p.category_name IS NOT NULL",
+        ]
         params: list = [address]
         if provider:
             clauses.append("p.provider = ?")
