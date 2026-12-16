@@ -10,6 +10,7 @@ from catalog import Catalog
 from database import Database
 from basket_service import compare_saved_basket
 from product_selection import selected_product_key
+from product_display import format_offer
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +266,45 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                 await message.reply_text("\n".join(lines), reply_markup=keyboard())
                 return
 
+            if text == "Лучшие скидки":
+                products = await catalog.best_discounts(address)
+                if not products:
+                    await message.reply_text(
+                        "Для этого адреса в сохранённом каталоге нет свежих "
+                        "подтверждённых публичных скидок. Данные не подставлялись."
+                    )
+                    return
+                lines = [
+                    "Лучшие публичные скидки по вашему адресу:",
+                    "Показываю предложения с подтверждённой старой и текущей ценой."
+                ]
+                lines.extend(
+                    format_offer(product, index, show_discount=True)
+                    for index, product in enumerate(products[:10], start=1)
+                )
+                await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
+                return
+
+            if text == "Лучшие цены":
+                products = await catalog.best_prices(address)
+                if not products:
+                    await message.reply_text(
+                        "Для этого адреса в сохранённом каталоге пока нет свежих "
+                        "предложений с подтверждённым наличием."
+                    )
+                    return
+                lines = [
+                    "Самые низкие цены в каталоге по вашему адресу:",
+                    "Список отсортирован по цене товара. Сравнение одинаковых "
+                    "товаров между магазинами выполняется отдельно."
+                ]
+                lines.extend(
+                    format_offer(product, index)
+                    for index, product in enumerate(products[:10], start=1)
+                )
+                await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
+                return
+
             if text == "Найти товар":
                 context.user_data["awaiting_search"] = True
                 await message.reply_text("Введите название товара для поиска.")
@@ -329,11 +369,10 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
                 f"Категория: {category['category_name']}",
                 "Чтобы добавить товар в корзину, отправьте его номер:"
             ]
-            for index, product in enumerate(products, start=1):
-                lines.append(
-                    f"{index}. {product.name}\n"
-                    f"{product.provider}: {product.price} {product.currency}"
-                )
+            lines.extend(
+                format_offer(product, index)
+                for index, product in enumerate(products, start=1)
+            )
             context.user_data["awaiting_product_selection"] = True
             await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
@@ -399,15 +438,10 @@ def setup_handlers(application, database: Database, catalog: Catalog, base_url: 
             products = products[:10]
             context.user_data["search_results"] = products
             lines = ["Найдены товары. Чтобы добавить товар в корзину, отправьте его номер:"]
-            for index, product in enumerate(products, start=1):
-                suffix = (
-                    f" (старая цена {product.old_price} {product.currency})"
-                    if product.old_price is not None else ""
-                )
-                lines.append(
-                    f"{index}. {product.name}\n"
-                    f"{product.provider}: {product.price} {product.currency}{suffix}"
-                )
+            lines.extend(
+                format_offer(product, index)
+                for index, product in enumerate(products, start=1)
+            )
             context.user_data["awaiting_product_selection"] = True
             await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
             return
