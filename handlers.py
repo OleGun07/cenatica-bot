@@ -30,7 +30,8 @@ MENU_ACTIONS = {item for row in MENU for item in row}
 PENDING_KEYS = ("awaiting_address", "awaiting_basket_add", "awaiting_basket_remove",
                 "awaiting_basket_quantity", "awaiting_search",
                 "awaiting_product_selection", "awaiting_product_quantity",
-                "awaiting_category_selection", "awaiting_catalog_import", "awaiting_public_catalog_search")
+                "awaiting_category_selection", "awaiting_catalog_import", "awaiting_public_catalog_search",
+                "awaiting_public_product_selection", "awaiting_public_product_quantity")
 
 
 def keyboard():
@@ -559,39 +560,70 @@ def setup_handlers(
             rows = database.search_public_catalog(text, provider="perekrestok", limit=10)
             if not rows:
                 await message.reply_text(
-                    "По запросу ничего не найдено в загруженных публичных снимках. "
+                    "По запросу ничего не найдено в загруженном снимке публичных акций. "
                     "Автоматическое обновление полного каталога пока не подключено.",
                     reply_markup=keyboard(),
                 )
                 return
+            context.user_data["public_search_results"] = rows
             lines = [
-                "Результаты публичного каталога «Перекрёстка»:",
-                "Цены и наличие не подтверждены для адреса доставки 7к1."
+                "Результаты публичных акций «Перекрёстка»:",
+                "Цены и наличие относятся к публичной странице, не подтверждены для доставки по вашему адресу.",
+                "Чтобы добавить товар, отправьте его номер."
             ]
             for index, item in enumerate(rows, start=1):
                 line = f"{index}. {item['name']}"
                 if item.get("quantity"):
                     line += f" — {item['quantity']}"
-                line += f"\nЦена в источнике: {item['price']:.2f} ₽"
+                line += f"\\n{item['price']:.2f} ₽"
                 if item.get("old_price") and item["old_price"] > item["price"]:
-                    line += f" (ранее {item['old_price']:.2f} ₽)"
+                    saving = item["old_price"] - item["price"]
+                    percent = (saving / item["old_price"] * 100).quantize(Decimal("0.1"))
+                    line += f" вместо {item['old_price']:.2f} ₽ (−{percent}%)"
                 if item.get("discount_text"):
-                    line += f"\nАкция: {item['discount_text']}"
-                if item.get("availability"):
-                    line += f"\nНаличие в источнике: {item['availability']}"
-                freshness_labels = {
-                    "fresh": "свежий снимок (до 24 часов)",
-                    "outdated": "устаревший снимок (от 1 до 7 дней)",
-                    "archive": "архивный снимок (старше 7 дней)",
-                    "future": "ошибка времени источника",
-                    "unknown": "время не подтверждено",
-                }
-                freshness = freshness_labels.get(item.get("freshness"), "время не подтверждено")
-                line += f"\nСнимок: {item['observed_at']} — {freshness}"
-                if item.get("source_url"):
-                    line += f"\nИсточник: {item['source_url']}"
+                    line += f"\\nУсловие: {item['discount_text']}"
+                line += f"\\nСнимок: {item['observed_at']} — {item['freshness']}"
                 lines.append(line)
-            await message.reply_text("\n\n".join(lines), reply_markup=keyboard())
+            context.user_data["awaiting_public_product_selection"] = True
+            await message.reply_text("\\n\\n".join(lines), reply_markup=keyboard())
+            return
+
+        if context.user_data.pop("awaiting_public_product_selection", False):
+            rows = context.user_data.get("public_search_results", [])
+            if not text.isdigit() or not 1 <= int(text) <= len(rows):
+                context.user_data["awaiting_public_product_selection"] = True
+                await message.reply_text(f"Введите номер товара от 1 до {len(rows)}.")
+                return
+            selected = rows[int(text) - 1]
+            context.user_data["selected_public_product"] = selected
+            context.user_data["awaiting_public_product_quantity"] = True
+            await message.reply_text(
+                f"Выбран товар: {selected['name']}\\n"
+                f"Цена в публичном снимке: {selected['price']:.2f} ₽\\n"
+                "Введите количество. Например: 1 или 2."
+            )
+            return
+
+        if context.user_data.pop("awaiting_public_product_quantity", False):
+            selected = context.user_data.get("selected_public_product")
+            if selected is None:
+                await message.reply_text("Выбор товара устарел. Повторите поиск.")
+                return
+            try:
+                quantity = parse_quantity(text)
+            except (InvalidOperation, ValueError):
+                context.user_data["awaiting_public_product_quantity"] = True
+                await message.reply_text("Количество должно быть числом больше 0 и не больше 999.")
+                return
+            product_key = f"perekrestok-public:{selected['external_id']}"
+            database.add_basket_item(user_id, product_key, str(quantity))
+            context.user_data.pop("selected_public_product", None)
+            context.user_data.pop("public_search_results", None)
+            await message.reply_text(
+                f"Добавлено в корзину: {selected['name']} — {quantity}\\n"
+                "Цена сохранена только как справочная публичная цена; наличие и итог заказа не подтверждены.",
+                reply_markup=keyboard(),
+            )
             return
 
         if context.user_data.pop("awaiting_category_selection", False):
