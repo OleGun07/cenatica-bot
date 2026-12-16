@@ -91,8 +91,11 @@ def parse_product(
 
     old_price = _optional_price(item, fields["old_price"], price_unit)
     raw_kind = item.get(fields["discount_kind"])
+    normalized_kind = str(raw_kind or "").strip().casefold().replace("-", "_")
+    if normalized_kind in {"multi_buy", "buy_more_save_more"}:
+        normalized_kind = DiscountKind.MULTIBUY.value
     try:
-        kind = DiscountKind(str(raw_kind)) if raw_kind else DiscountKind.NONE
+        kind = DiscountKind(normalized_kind) if normalized_kind else DiscountKind.NONE
     except ValueError:
         kind = DiscountKind.NONE
 
