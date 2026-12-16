@@ -92,15 +92,42 @@ class Catalog:
     def is_connected(self) -> bool:
         return bool(self.providers)
 
-    async def _collect(self, query: str, address: str) -> list[Product]:
+    async def _collect(
+        self, query: str, address: str, category_id: str | None = None
+    ) -> list[Product]:
         results: list[Product] = []
         for provider in self.providers:
-            results.extend(await provider.search(query, address))
+            results.extend(await provider.search(query, address, category_id))
         return results
 
-    async def search(self, query: str, address: str) -> list[Product]:
+    def categories(self, address: str) -> list[dict]:
+        """Return categories supplied by providers for the exact delivery address."""
+        categories: dict[str, dict] = {}
+        for provider in self.providers:
+            list_categories = getattr(provider, "categories", None)
+            if list_categories is None:
+                continue
+            for item in list_categories(address):
+                category_id = item.get("category_id")
+                if not category_id:
+                    continue
+                if category_id not in categories:
+                    categories[category_id] = dict(item)
+                else:
+                    categories[category_id]["product_count"] += item.get("product_count", 0)
+        return sorted(categories.values(), key=lambda item: item["category_name"].casefold())
+
+    async def search(
+        self, query: str, address: str, category_id: str | None = None
+    ) -> list[Product]:
         """Search returns only offers confirmed in stock for this address."""
-        products = await self._collect(query, address)
+        products = await self._collect(query, address, category_id)
+        return best_prices(products, address)
+
+    async def search_category(self, category_id: str, address: str) -> list[Product]:
+        if not category_id.strip():
+            raise ValueError("category_id is required")
+        products = await self._collect("", address, category_id.strip())
         return best_prices(products, address)
 
     async def offers(self, address: str) -> list[Product]:
