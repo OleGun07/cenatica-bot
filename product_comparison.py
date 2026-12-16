@@ -59,22 +59,14 @@ def unit_price(product: Product) -> Decimal | None:
 
 
 def compare_unit_prices(products: list[Product]) -> list[Product]:
-    """Sort comparable package sizes first, grouped by measurement dimension."""
+    """Sort within measurement dimensions; unknown package sizes stay last."""
     parsed = [(product, normalize_quantity(product.quantity)) for product in products]
-    return sorted(
-        parsed,
+    parsed.sort(
         key=lambda item: (
             item[1] is None,
             item[1].unit if item[1] else "zzz",
             unit_price(item[0]) if item[1] else Decimal("0"),
             item[0].name.casefold(),
-        ),
-    ) and [item[0] for item in sorted(
-        parsed,
-        key=lambda item: (
-            item[1] is None,
-            item[1].unit if item[1] else "zzz",
-            unit_price(item[0]) if item[1] else Decimal("0"),
-            item[0].name.casefold(),
-        ),
-    )]
+        )
+    )
+    return [product for product, _ in parsed]
