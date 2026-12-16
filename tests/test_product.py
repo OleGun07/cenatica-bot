@@ -94,6 +94,26 @@ class CatalogRankingTests(unittest.TestCase):
         self.assertEqual(savings_amount(valid), Decimal("30"))
         self.assertIsNone(savings_amount(invalid))
 
+    def test_multi_buy_discount_requires_and_displays_eligibility(self):
+        products = [
+            self.offer(
+                "Multi-buy", "80",
+                old_price=Decimal("100"),
+                discount_kind=DiscountKind.MULTIBUY,
+                discount_eligibility="от 2 штук",
+            ),
+            self.offer(
+                "Unspecified multi-buy", "70",
+                old_price=Decimal("100"),
+                discount_kind=DiscountKind.MULTIBUY,
+            ),
+        ]
+        self.assertEqual(
+            [p.name for p in best_discounts(products, "Main street")],
+            ["Multi-buy"],
+        )
+        self.assertEqual(savings_amount(products[0]), Decimal("20"))
+
     def test_best_discounts_rank_by_absolute_savings(self):
         products = [
             self.offer(
